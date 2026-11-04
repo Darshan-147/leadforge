@@ -140,6 +140,55 @@ class ValidationTests(unittest.TestCase):
         )
         self.assertEqual(validation_status, "needs_attention")
 
+    def test_accept_all_addresses_are_partially_verified_with_confidence_remark(self):
+        emails = [f"contact{i}@example.com" for i in range(4)]
+        validation_status, remarks = compute_verification_status(
+            [{"status": "found", "email": email} for email in emails],
+            {"status": "reachable"},
+            [
+                {"status": "accept_all", "email": email, "score": 85}
+                for email in emails
+            ],
+            email_count=len(emails),
+        )
+        self.assertEqual(validation_status, "partially_verified")
+        self.assertTrue(
+            any(
+                "Accept-all domain: individual mailbox deliverability could not be confirmed."
+                in remark and "Hunter confidence: 85/100." in remark
+                for remark in remarks
+            )
+        )
+
+    def test_disposable_and_domain_not_found_require_attention(self):
+        validation_status, _ = compute_verification_status(
+            [{"status": "domain_not_found", "email": "contact@missing.example"}],
+            {"status": "reachable"},
+            [{"status": "disposable", "email": "contact@missing.example"}],
+            email_count=1,
+        )
+        self.assertEqual(validation_status, "needs_attention")
+
+    def test_webmail_and_duplicate_domain_are_inconclusive_not_failures(self):
+        validation_status, remarks = compute_verification_status(
+            [
+                {"status": "found", "email": "first@example.com"},
+                {
+                    "status": "not_checked",
+                    "email": "second@example.com",
+                    "reason": "Duplicate domain lookup skipped in this validation pass.",
+                },
+            ],
+            {"status": "reachable"},
+            [
+                {"status": "valid", "email": "first@example.com"},
+                {"status": "webmail", "email": "second@example.com"},
+            ],
+            email_count=2,
+        )
+        self.assertEqual(validation_status, "partially_verified")
+        self.assertFalse(any("failed" in remark.lower() for remark in remarks))
+
 
 class HttpValidationTests(unittest.IsolatedAsyncioTestCase):
     @mock.patch("services.lead_validation.normalized_url", side_effect=lambda url: url)
