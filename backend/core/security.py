@@ -1,4 +1,4 @@
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Header, HTTPException, status
 from pydantic import BaseModel
 from supabase import Client, ClientOptions, create_client
 
@@ -27,6 +27,7 @@ async def require_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="A valid access token is required.")
 
     access_token = authorization.removeprefix("Bearer ").strip()
+
     if not access_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="A valid access token is required.")
 

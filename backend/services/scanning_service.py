@@ -7,7 +7,6 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urljoin, urlparse
-
 import httpx
 from bs4 import BeautifulSoup
 from fastapi import HTTPException
@@ -19,7 +18,7 @@ from services.email_verification import (
     normalize_email_address,
     verify_email_with_hunter,
 )
-from services.lead_scoring import score_lead
+from services.lead_scoring import score_completeness
 from services.lead_validation import build_lead_validation
 from utils.url_utils import domain_of, normalized_url
 
@@ -385,7 +384,7 @@ async def scan_and_save_lead(
     company_name = aggregate["company_name"]
     name_source = aggregate["company_name_source"]
     description = aggregate["description"]
-    score, reasons = score_lead(
+    completeness_score, completeness_reasons = score_completeness(
         company_name,
         description,
         emails,
@@ -434,8 +433,8 @@ async def scan_and_save_lead(
         "phones": phones,
         "social_links": socials,
         "source_url": start_url,
-        "lead_score": score,
-        "score_reasons": reasons,
+        "completeness_score": completeness_score,
+        "completeness_reasons": completeness_reasons,
         "status": existing_status or "new",
         "hunter_verification_results": hunter_results,
         "hunter_verification_checked_at": datetime.now(timezone.utc).isoformat(),

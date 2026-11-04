@@ -2,7 +2,6 @@ from collections import deque
 from math import ceil
 from threading import Lock
 from time import monotonic
-
 from fastapi import Depends, HTTPException
 
 from core.security import AuthenticatedUser, require_user

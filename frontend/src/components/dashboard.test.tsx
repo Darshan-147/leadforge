@@ -122,7 +122,7 @@ describe("Dashboard", () => {
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes("/status")) return Promise.resolve(jsonResponse({ lead: { id: "lead-1", status: "qualified" } }));
-      if (url.includes("/validate")) return Promise.resolve(jsonResponse({ validation: { status: "passed", summary: "Website reachable" } }));
+      if (url.includes("/validate")) return Promise.resolve(jsonResponse({ validation: { status: "verified", summary: "Website reachable" } }));
       if (url.includes("/api/stats")) return Promise.resolve(jsonResponse({ total: 1, qualified: 1, with_email: 1, high_score: 1 }));
       return Promise.resolve(jsonResponse({ leads: [{ id: "lead-1", domain: "acme.example", website_url: "https://acme.example", company_name: "Acme", description: null, emails: [], phones: [], social_links: {}, lead_score: 80, score_reasons: [], status: "new" }] }));
     });

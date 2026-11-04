@@ -84,11 +84,22 @@ def get_hunter_payload_status(raw_status: str | None) -> str:
     """Normalize a Hunter.io verification status string."""
     status = (raw_status or "").strip().lower()
     status = re.sub(r"[^a-z0-9]+", "_", status).strip("_")
-    if status in {"accepted", "valid", "accept_all", "catch_all", "disposable", "temporary", "do_not_send", "do_not_send_anymore"}:
+    # Hunter's Email Verifier distinguishes deliverable, invalid, risky, and
+    # inconclusive results. Preserve that evidence instead of inferring it from
+    # the optional confidence score.
+    if status in {"accepted", "valid"}:
+        return "valid"
+    if status in {"accept_all", "catch_all"}:
         return "accept_all"
+    if status in {"disposable", "temporary", "do_not_send", "do_not_send_anymore"}:
+        return "disposable"
+    if status in {"invalid", "invalid_email", "invalid_domain"}:
+        return "invalid"
+    if status == "webmail":
+        return "webmail"
     if status in {"pending", "processing", "in_progress"}:
         return "pending"
-    if status in {"unknown", "unverified", "invalid", "error", "failed", "unrecognized", "undetermined", "not_available"}:
+    if status in {"unknown", "unverified", "error", "failed", "unrecognized", "undetermined", "not_available", "blocked"}:
         return "unknown"
     mapping = {
         "not_checked": "not_checked",
@@ -177,6 +188,15 @@ async def verify_email_with_hunter(db: Client, email: str) -> dict[str, Any]:
             "normalized_email": normalized,
         }
 
+    if status_code == 202:
+        return {
+            "email": normalized,
+            "status": "pending",
+            "reason": "Hunter is still processing this verification.",
+            "domain": normalized.rsplit("@", 1)[1].lower() if "@" in normalized else None,
+            "normalized_email": normalized,
+        }
+
     data = payload.get("data", {}) if isinstance(payload, dict) else {}
     result_status = get_hunter_payload_status((data.get("status") or data.get("result") or "unknown"))
     score = data.get("score")
@@ -192,6 +212,14 @@ async def verify_email_with_hunter(db: Client, email: str) -> dict[str, Any]:
         reason = "Hunter returned an unknown or pending status; this is not proof of deliverability."
     elif result_status == "accept_all":
         reason = "Hunter classified this address as accept-all; this does not confirm deliverability."
+    elif result_status == "disposable":
+        reason = "Hunter classified this address as disposable."
+    elif result_status == "webmail":
+        reason = "Hunter classified this address as a webmail address."
+    elif result_status == "invalid":
+        reason = "Hunter classified this address as invalid."
+    elif result_status == "valid":
+        reason = "Hunter classified this address as valid."
     else:
         reason = "Hunter verification result was recorded for review."
 

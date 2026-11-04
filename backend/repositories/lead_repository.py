@@ -6,6 +6,16 @@ from fastapi import HTTPException, status
 from supabase import Client
 
 
+def with_legacy_completeness_aliases(lead: dict[str, Any]) -> dict[str, Any]:
+    """Expose deprecated score fields without requiring legacy database columns."""
+    normalized = dict(lead)
+    if "completeness_score" in normalized:
+        normalized.setdefault("lead_score", normalized["completeness_score"])
+    if "completeness_reasons" in normalized:
+        normalized.setdefault("score_reasons", normalized["completeness_reasons"])
+    return normalized
+
+
 def require_owned_lead(
     service_db: Client,
     lead_id: str,
@@ -48,7 +58,8 @@ def upsert_lead(db: Client, lead: dict[str, Any]) -> dict[str, Any]:
         lead,
         on_conflict="user_id,domain",
     ).execute()
-    return result.data[0] if result.data else lead
+    saved = result.data[0] if result.data else lead
+    return with_legacy_completeness_aliases(saved)
 
 
 def list_leads(
@@ -62,7 +73,7 @@ def list_leads(
     query = (
         db.table("leads")
         .select("*")
-        .gte("lead_score", min_score)
+        .gte("completeness_score", min_score)
         .order("created_at", desc=True)
         .limit(limit)
     )
@@ -75,7 +86,7 @@ def list_leads(
             "description.ilike.%{term}%".format(term=term)
         )
     result = query.execute()
-    return result.data or []
+    return [with_legacy_completeness_aliases(lead) for lead in result.data or []]
 
 
 def update_lead_status(db: Client, lead_id: str, lead_status: str) -> dict[str, Any]:
@@ -88,7 +99,7 @@ def update_lead_status(db: Client, lead_id: str, lead_status: str) -> dict[str, 
     )
     if not result.data:
         raise HTTPException(status_code=404, detail="Lead not found.")
-    return result.data[0]
+    return with_legacy_completeness_aliases(result.data[0])
 
 
 def get_lead(db: Client, lead_id: str) -> dict[str, Any]:
@@ -96,7 +107,7 @@ def get_lead(db: Client, lead_id: str) -> dict[str, Any]:
     result = db.table("leads").select("*").eq("id", lead_id).limit(1).execute()
     if not result.data:
         raise HTTPException(status_code=404, detail="Lead not found.")
-    return result.data[0]
+    return with_legacy_completeness_aliases(result.data[0])
 
 
 def update_lead_validation(
@@ -117,14 +128,14 @@ def update_lead_validation(
             status_code=500,
             detail="Lead validation could not be persisted.",
         )
-    return result.data[0]
+    return with_legacy_completeness_aliases(result.data[0])
 
 
 def lead_statistics(db: Client) -> dict[str, int]:
     """Calculate dashboard statistics from rows permitted by RLS."""
     result = (
         db.table("leads")
-        .select("id,lead_score,status,emails")
+        .select("id,completeness_score,status,emails")
         .limit(5000)
         .execute()
     )
@@ -134,7 +145,7 @@ def lead_statistics(db: Client) -> dict[str, int]:
         "qualified": sum(1 for row in rows if row.get("status") == "qualified"),
         "with_email": sum(1 for row in rows if row.get("emails")),
         "high_score": sum(
-            1 for row in rows if (row.get("lead_score") or 0) >= 70
+            1 for row in rows if (row.get("completeness_score") or 0) >= 70
         ),
     }
 
@@ -145,7 +156,7 @@ def exportable_leads(db: Client) -> list[dict[str, Any]]:
         db.table("leads")
         .select(
             "company_name,domain,website_url,emails,"
-            "phones,lead_score,status,created_at"
+            "phones,completeness_score,status,created_at"
         )
         .order("created_at", desc=True)
         .limit(500)
