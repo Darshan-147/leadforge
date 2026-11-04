@@ -6,11 +6,9 @@ from threading import Lock
 from time import monotonic
 from typing import Any
 from urllib.parse import urlparse, urlunparse
-
 from ddgs import DDGS
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
-
 from models.requests import DiscoverRequest
 
 logger = logging.getLogger("leadforge")

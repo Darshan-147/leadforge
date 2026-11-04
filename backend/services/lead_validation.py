@@ -1,4 +1,4 @@
-"""Website reachability validation and data-quality scoring."""
+"""Website reachability validation and evidence-based verification status."""
 
 from datetime import datetime, timezone
 from typing import Any
@@ -48,60 +48,88 @@ async def validate_website_reachability(url: str) -> dict[str, Any]:
         return {"status": "blocked_or_invalid", "reason": "The website URL is not allowed or is not a public URL.", "final_url": safe_url}
 
 
-def compute_data_quality_score(
+def compute_verification_status(
     email_checks: list[dict[str, Any]],
     website_check: dict[str, Any],
     hunter_checks: list[dict[str, Any]] | None = None,
-) -> tuple[int, list[str], int]:
-    """Compute a data-quality score from validation signals."""
-    score = 50
-    reasons: list[str] = ["Website and email validation not yet proven (+50)"]
+    email_count: int | None = None,
+) -> tuple[str, list[str]]:
+    """Derive a status from conclusive validation evidence, never point totals."""
+    remarks: list[str] = []
+    passed = failed = incomplete = 0
 
     website_status = website_check.get("status")
     if website_status == "reachable":
-        score += 25
-        reasons.append("Website reachable (+25)")
-    elif website_status in {"http_error", "blocked_or_invalid"}:
-        score = max(0, score - 20)
-        reasons.append("Website validation raised a quality warning (-20)")
-    elif website_status == "unreachable":
-        score = max(0, score - 10)
-        reasons.append("Website was not reachable during validation (-10)")
+        passed += 1
+        remarks.append("Website: Reachable.")
+    elif website_status in {"http_error", "blocked_or_invalid", "unreachable"}:
+        failed += 1
+        remarks.append(f"Website: {website_check.get('reason') or 'Validation failed.'}")
+    else:
+        incomplete += 1
+        remarks.append("Website verification has not been performed.")
 
-    if email_checks:
-        valid_mx = sum(1 for item in email_checks if item.get("status") == "found")
-        if valid_mx:
-            score += 20
-            reasons.append(f"MX-validated email domains found (+20; {valid_mx})")
-        missing_mx = sum(1 for item in email_checks if item.get("status") == "no_mx_record")
-        if missing_mx:
-            score = max(0, score - 10)
-            reasons.append(f"Email domains without MX records flagged (-10; {missing_mx})")
-        invalid = sum(1 for item in email_checks if item.get("status") == "not_checked" and "syntax is invalid" in (item.get("reason") or ""))
-        if invalid:
-            score = max(0, score - 15)
-            reasons.append(f"Invalid email syntax detected (-15; {invalid})")
+    if not email_checks:
+        incomplete += 1
+        remarks.append("No email addresses available for domain verification.")
+    for item in email_checks:
+        email = item.get("email") or item.get("domain") or "Email domain"
+        status = item.get("status")
+        reason = item.get("reason") or "Validation could not be completed."
+        if status == "found":
+            passed += 1
+            remarks.append(f"{email}: MX records found.")
+        elif status == "no_mx_record":
+            failed += 1
+            remarks.append(f"{email}: {item.get('reason') or 'No MX record was found for this domain.'}")
+        elif (
+            status == "not_checked" and "syntax is invalid" in reason.lower()
+        ):
+            failed += 1
+            remarks.append(f"{email}: {reason}")
+        elif status == "not_checked" and "duplicate domain" in reason.lower():
+            # The domain's result is already represented by the first address.
+            remarks.append(f"{email}: {reason}")
+        else:
+            incomplete += 1
+            remarks.append(f"{email}: {reason}")
 
-    hunter_scores = [
-        item.get("score")
-        for item in hunter_checks or []
-        if isinstance(item.get("score"), (int, float))
-    ]
-    if hunter_scores:
-        best_hunter_score = max(hunter_scores)
-        if best_hunter_score >= 70:
-            score += 10
-            reasons.append(
-                f"High Hunter email-verification confidence (+10; {best_hunter_score}/100)"
-            )
-        elif best_hunter_score < 40:
-            score = max(0, score - 10)
-            reasons.append(
-                f"Low Hunter email-verification confidence (-10; {best_hunter_score}/100)"
-            )
+    hunter_checks = hunter_checks or []
+    expected_hunter_checks = email_count if email_count is not None else len(email_checks)
+    if not expected_hunter_checks:
+        incomplete += 1
+        remarks.append("Individual email verification could not be performed because no email addresses were found.")
+    elif len(hunter_checks) < expected_hunter_checks:
+        incomplete += 1
+        remarks.append("Individual email verification is incomplete for one or more email addresses.")
 
-    raw_score = score
-    return max(0, min(raw_score, 100)), reasons, raw_score
+    for item in hunter_checks:
+        email = item.get("email") or "Email address"
+        status = str(item.get("status") or "unknown").lower()
+        reason = item.get("reason")
+        if status == "valid":
+            passed += 1
+            remarks.append(f"{email}: Valid.")
+        elif status in {"invalid", "accept_all", "disposable", "webmail"}:
+            failed += 1
+            label = {
+                "invalid": "Invalid",
+                "accept_all": "Accept-all (risky)",
+                "disposable": "Disposable (risky)",
+                "webmail": "Webmail address (risky)",
+            }[status]
+            remarks.append(f"{email}: {label}." + (f" {reason}" if reason else ""))
+        else:
+            incomplete += 1
+            remarks.append(f"{email}: {reason or 'Individual verification is pending or unavailable.'}")
+
+    if failed:
+        return "needs_attention", remarks
+    if not passed:
+        return "not_verified", remarks
+    if incomplete:
+        return "partially_verified", remarks
+    return "verified", remarks
 
 
 async def build_lead_validation(
@@ -111,48 +139,27 @@ async def build_lead_validation(
 ) -> dict[str, Any]:
     """Build a complete validation result for a lead."""
     website_check = await validate_website_reachability(website_url) if website_url else {
-        "status": "blocked_or_invalid",
+        "status": "not_checked",
         "reason": "No website URL was available for validation.",
         "final_url": "",
     }
     email_checks = validate_lead_emails(emails[:10])
-    data_quality_score, quality_reasons, raw_score = compute_data_quality_score(
+    validation_status, validation_remarks = compute_verification_status(
         email_checks,
         website_check,
         hunter_checks,
+        len(emails),
     )
-
-    if data_quality_score >= 80 and website_check.get("status") == "reachable":
-        validation_status = "passed"
-    elif data_quality_score >= 40:
-        validation_status = "warning"
-    else:
-        validation_status = "failed"
-
-    if quality_reasons:
-        capped_note = (
-            f" (raw total {raw_score}/100, capped at 100)"
-            if raw_score > 100
-            else ""
-        )
-        summary = (
-            f"Score {data_quality_score}/100{capped_note}: "
-            f"{'; '.join(quality_reasons)}"
-        )
-    else:
-        summary = "Validation not run."
+    summary = "; ".join(validation_remarks) or "Validation has not been performed."
 
     return {
-        "data_quality_score": data_quality_score,
         "validation_summary": summary,
         "validation_status": validation_status,
         "validation_details": {
             "website": website_check,
             "emails": email_checks,
             "hunter": hunter_checks or [],
-            "score_reasons": quality_reasons,
-            "raw_score": raw_score,
-            "final_score": data_quality_score,
+            "remarks": validation_remarks,
         },
         "validation_last_run_at": datetime.now(timezone.utc).isoformat(),
     }

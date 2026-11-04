@@ -20,7 +20,7 @@ from services.email_verification import (
     validate_lead_emails,
 )
 from services.lead_validation import (
-    compute_data_quality_score,
+    compute_verification_status,
     validate_website_reachability,
 )
 from services.scanning_service import fetch_html
@@ -75,19 +75,70 @@ class ValidationTests(unittest.TestCase):
         self.assertIn("syntax is invalid", results[2]["reason"])
         mock_domain.assert_called_once_with("example.com")
 
-    def test_quality_score_penalizes_failed_signals_and_rewards_mx(self):
-        score, reasons, raw_score = compute_data_quality_score(
+    def test_validation_failure_takes_precedence_over_successful_evidence(self):
+        validation_status, remarks = compute_verification_status(
             [
                 {"status": "found"},
                 {"status": "no_mx_record"},
                 {"status": "not_checked", "reason": "Email syntax is invalid: malformed"},
             ],
             {"status": "http_error"},
-            [{"score": 20}],
+            [{"status": "invalid", "email": "contact@example.com"}],
         )
-        self.assertEqual((score, raw_score), (15, 15))
-        self.assertTrue(any("without MX" in reason for reason in reasons))
-        self.assertTrue(any("Low Hunter" in reason for reason in reasons))
+        self.assertEqual(validation_status, "needs_attention")
+        self.assertTrue(any("No MX" in remark for remark in remarks))
+
+    def test_validation_without_evidence_is_not_verified(self):
+        validation_status, remarks = compute_verification_status(
+            [], {"status": "not_checked"}
+        )
+        self.assertEqual(validation_status, "not_verified")
+        self.assertIn("Website verification has not been performed.", remarks)
+
+    def test_reachable_website_without_emails_is_partially_verified(self):
+        validation_status, _ = compute_verification_status(
+            [], {"status": "reachable"}
+        )
+        self.assertEqual(validation_status, "partially_verified")
+
+    def test_all_completed_successful_checks_are_verified(self):
+        validation_status, _ = compute_verification_status(
+            [{"status": "found", "email": "hello@example.com"}],
+            {"status": "reachable"},
+            [{"status": "valid", "email": "hello@example.com"}],
+            email_count=1,
+        )
+        self.assertEqual(validation_status, "verified")
+
+    def test_pending_email_validation_is_partially_verified(self):
+        validation_status, _ = compute_verification_status(
+            [{"status": "not_checked", "email": "hello@example.com", "reason": "MX lookup pending."}],
+            {"status": "reachable"},
+            [{"status": "pending", "email": "hello@example.com"}],
+            email_count=1,
+        )
+        self.assertEqual(validation_status, "partially_verified")
+
+    def test_unreachable_website_requires_attention_even_when_email_checks_pass(self):
+        validation_status, _ = compute_verification_status(
+            [{"status": "found", "email": "hello@example.com"}],
+            {"status": "unreachable", "reason": "Website did not respond."},
+            [{"status": "valid", "email": "hello@example.com"}],
+            email_count=1,
+        )
+        self.assertEqual(validation_status, "needs_attention")
+
+    def test_all_hunter_results_are_evaluated(self):
+        validation_status, _ = compute_verification_status(
+            [{"status": "found", "email": "valid@example.com"}],
+            {"status": "reachable"},
+            [
+                {"status": "valid", "email": "valid@example.com"},
+                {"status": "invalid", "email": "invalid@example.com"},
+            ],
+            email_count=2,
+        )
+        self.assertEqual(validation_status, "needs_attention")
 
 
 class HttpValidationTests(unittest.IsolatedAsyncioTestCase):

@@ -23,7 +23,7 @@ async def validate_lead(
     lead_id: str,
     user: AuthenticatedUser = Depends(require_user),
 ) -> dict:
-    """Re-run quality validation for an owned lead."""
+    """Re-run evidence-based validation for an owned lead."""
     require_owned_lead(get_db(), lead_id, user.id)
     db = get_user_db(user)
     lead = get_lead(db, lead_id)
@@ -37,9 +37,9 @@ async def validate_lead(
         "lead": saved,
         "validation": {
             "status": validation_data["validation_status"],
-            "score": validation_data["data_quality_score"],
             "summary": validation_data["validation_summary"],
             "website": validation_data["validation_details"]["website"],
             "emails": validation_data["validation_details"]["emails"],
+            "remarks": validation_data["validation_details"]["remarks"],
         },
     }

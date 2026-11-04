@@ -96,13 +96,16 @@ type Lead = {
   emails: string[];
   phones: string[];
   social_links: Record<string, string[]>;
-  lead_score: number;
-  score_reasons: string[];
+  completeness_score?: number;
+  completeness_reasons?: string[];
+  /** @deprecated Compatibility fields returned by older API/database versions. */
+  lead_score?: number;
+  score_reasons?: string[];
   status: string;
-  data_quality_score?: number | null;
-  validation_status?: "passed" | "warning" | "failed" | null;
+  validation_status?: "verified" | "partially_verified" | "needs_attention" | "not_verified" | null;
   validation_summary?: string | null;
   validation_last_run_at?: string | null;
+  validation_details?: { remarks?: string[] } | null;
   created_at?: string;
 };
 
@@ -126,13 +129,34 @@ function scoreColor(score: number) {
   return "bg-slate-100 text-slate-600 ring-slate-200";
 }
 
+function ScoreBreakdown({ reasons }: { reasons?: string[] | null }) {
+  const visibleReasons = reasons?.slice(0, 2) ?? [];
+  const remainingReasons = reasons?.slice(2) ?? [];
+
+  if (!visibleReasons.length) return null;
+
+  return (
+    <div className="mt-2 max-w-40 text-[11px] leading-4 text-slate-500">
+      {visibleReasons.join(" · ")}
+      {remainingReasons.length > 0 && (
+        <span
+          className="ml-1 cursor-help font-semibold text-slate-600"
+          title={reasons?.join("\n")}
+        >
+          +{remainingReasons.length}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function validationStatusColor(status: Lead["validation_status"]) {
   switch (status) {
-    case "passed":
+    case "verified":
       return "bg-emerald-50 text-emerald-700 ring-emerald-200";
-    case "warning":
+    case "partially_verified":
       return "bg-amber-50 text-amber-700 ring-amber-200";
-    case "failed":
+    case "needs_attention":
       return "bg-rose-50 text-rose-700 ring-rose-200";
     default:
       return "bg-slate-100 text-slate-600 ring-slate-200";
@@ -141,14 +165,14 @@ function validationStatusColor(status: Lead["validation_status"]) {
 
 function validationStatusLabel(status: Lead["validation_status"]) {
   switch (status) {
-    case "passed":
-      return "Passed";
-    case "warning":
-      return "Warning";
-    case "failed":
-      return "Failed";
+    case "verified":
+      return "Verified";
+    case "partially_verified":
+      return "Partially Verified";
+    case "needs_attention":
+      return "Needs Attention";
     default:
-      return "Not checked";
+      return "Not Verified";
   }
 }
 
@@ -443,8 +467,7 @@ export default function Home() {
       const data = (await response.json().catch(() => ({}))) as {
         detail?: string;
         validation?: {
-          status?: "passed" | "warning" | "failed";
-          score?: number;
+          status?: "verified" | "partially_verified" | "needs_attention" | "not_verified";
           summary?: string;
         };
       };
@@ -455,9 +478,9 @@ export default function Home() {
 
       const validationMessage = `${lead.company_name || lead.domain}: ${data.validation?.summary || "Validation complete."}`;
 
-      if (data.validation?.status === "warning") {
+      if (data.validation?.status === "partially_verified") {
         toast.warning(validationMessage);
-      } else if (data.validation?.status === "failed") {
+      } else if (data.validation?.status === "needs_attention") {
         toast.error(validationMessage);
       } else {
         toast.success(validationMessage);
@@ -818,7 +841,7 @@ export default function Home() {
             <button
               disabled={scanning}
               onClick={() => void scan()}
-              className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 text-sm font-semibold text-white transition hover:bg-indigo-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
             >
               {scanning ? (
                 <RefreshCw className="animate-spin" size={17} />
@@ -914,13 +937,22 @@ export default function Home() {
                     <th className="px-5 py-3 font-semibold">Company</th>
                     <th className="px-5 py-3 font-semibold">Contact signals</th>
                     <th className="px-5 py-3 font-semibold">Social links</th>
-                    <th className="px-5 py-3 font-semibold">Lead score</th>
-                    <th className="px-5 py-3 font-semibold">Status</th>
+                    <th className="px-5 py-3 font-semibold">
+                      Completeness score
+                    </th>
+                    <th className="px-5 py-3 font-semibold">
+                      Status & validation
+                    </th>
                     <th className="px-5 py-3 font-semibold">Source</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {visibleLeads.map((lead) => {
+                    const completenessScore =
+                      lead.completeness_score ?? lead.lead_score ?? 0;
+                    const completenessReasons =
+                      lead.completeness_reasons ?? lead.score_reasons;
+                    const validationRemarks = lead.validation_details?.remarks;
                     const socialLinks = Object.entries(
                       lead.social_links ?? {},
                     ).flatMap(([platform, urls]) =>
@@ -1046,14 +1078,12 @@ export default function Home() {
                         </td>
                         <td className="px-5 py-4">
                           <span
-                            title={lead.score_reasons?.join("\n")}
-                            className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ring-1 ring-inset ${scoreColor(lead.lead_score)}`}
+                            title={completenessReasons?.join("\n")}
+                            className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ring-1 ring-inset ${scoreColor(completenessScore)}`}
                           >
-                            {lead.lead_score}/100
+                            {completenessScore}/100
                           </span>
-                          <div className="mt-2 max-w-40 text-[11px] leading-4 text-slate-500">
-                            {lead.score_reasons?.slice(0, 2).join(" · ")}
-                          </div>
+                          <ScoreBreakdown reasons={completenessReasons} />
                         </td>
                         <td className="px-5 py-4">
                           <div className="flex flex-col gap-2">
@@ -1086,17 +1116,8 @@ export default function Home() {
                               >
                                 {validationStatusLabel(lead.validation_status)}
                               </span>
-                              {lead.data_quality_score != null && (
-                                <span className="text-[10px] font-semibold text-slate-500">
-                                  {lead.data_quality_score}/100
-                                </span>
-                              )}
                             </div>
-                            {lead.validation_summary && (
-                              <div className="max-w-40 text-[11px] leading-4 text-slate-500">
-                                {lead.validation_summary}
-                              </div>
-                            )}
+                            <ScoreBreakdown reasons={validationRemarks} />
                           </div>
                         </td>
                         <td className="px-5 py-4">

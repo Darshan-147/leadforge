@@ -11,11 +11,10 @@ create table if not exists public.leads (
   phones text[] not null default '{}',
   social_links jsonb not null default '{}'::jsonb,
   source_url text,
-  lead_score integer not null default 0 check (lead_score between 0 and 100),
-  score_reasons text[] not null default '{}',
+  completeness_score integer not null default 0 check (completeness_score between 0 and 100),
+  completeness_reasons text[] not null default '{}',
   status text not null default 'new' check (status in ('new','reviewed','qualified','disqualified')),
-  data_quality_score integer check (data_quality_score between 0 and 100),
-  validation_status text check (validation_status in ('passed','warning','failed')),
+  validation_status text not null default 'not_verified' check (validation_status in ('verified','partially_verified','needs_attention','not_verified')),
   validation_summary text,
   validation_details jsonb not null default '{}'::jsonb,
   validation_last_run_at timestamptz,
@@ -29,7 +28,7 @@ create unique index if not exists leads_user_id_domain_key on public.leads (user
 
 create index if not exists leads_created_at_idx on public.leads (created_at desc);
 create index if not exists leads_user_id_created_at_idx on public.leads (user_id, created_at desc);
-create index if not exists leads_score_idx on public.leads (lead_score desc);
+create index if not exists leads_completeness_score_idx on public.leads (completeness_score desc);
 create index if not exists leads_company_name_idx on public.leads using gin (to_tsvector('simple', coalesce(company_name,'') || ' ' || coalesce(description,'')));
 
 create table if not exists public.email_verification_cache (

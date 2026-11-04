@@ -22,7 +22,7 @@ from services.email_verification import (
     get_hunter_payload_status,
     verify_email_with_hunter,
 )
-from services.lead_scoring import score_company_name, score_lead
+from services.lead_scoring import score_company_name, score_completeness
 from services.lead_validation import build_lead_validation
 from services.scanning_service import extract_page, is_access_challenge_page
 
@@ -34,7 +34,7 @@ class CompanyNameExtractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result["company_name"])
         self.assertIsNone(result["company_name_source"])
         self.assertEqual(score_company_name(result["company_name"], result["company_name_source"]), 0)
-        _, reasons = score_lead(
+        _, reasons = score_completeness(
             result["company_name"],
             None,
             [],
@@ -49,6 +49,19 @@ class CompanyNameExtractionTests(unittest.IsolatedAsyncioTestCase):
 
     def test_trusted_name_source_awards_company_name_points(self):
         self.assertEqual(score_company_name("Acme Technologies", "page_title"), 20)
+
+    def test_all_completeness_criteria_total_one_hundred(self):
+        score, reasons = score_completeness(
+            "Acme Technologies",
+            "Industrial equipment supplier",
+            ["hello@acme.example"],
+            ["+1 555 0100"],
+            {"linkedin": ["https://linkedin.com/company/acme"]},
+            name_source="page_title",
+        )
+
+        self.assertEqual(score, 100)
+        self.assertEqual(len(reasons), 6)
 
     def test_generic_title_is_rejected(self):
         result = extract_page("https://acme.com", "<html><head><title>Home</title></head></html>")
@@ -65,7 +78,7 @@ class CompanyNameExtractionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(result["company_name"])
         self.assertIsNone(result["company_name_source"])
-        score, reasons = score_lead(
+        score, reasons = score_completeness(
             result["company_name"],
             result["description"],
             result["emails"],
@@ -73,7 +86,7 @@ class CompanyNameExtractionTests(unittest.IsolatedAsyncioTestCase):
             result["social_links"],
             name_source=result["company_name_source"],
         )
-        self.assertEqual(score, 10)
+        self.assertEqual(score, 15)
         self.assertNotIn("Company name identified (+20)", reasons)
         self.assertTrue(is_access_challenge_page(html))
 
@@ -121,7 +134,7 @@ class CompanyNameExtractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(get_hunter_payload_status("accept_all"), "accept_all")
         self.assertEqual(get_hunter_payload_status("rate_limit_exceeded"), "rate_limited")
         self.assertEqual(get_hunter_payload_status("not checked"), "not_checked")
-        self.assertEqual(get_hunter_payload_status("do not send"), "accept_all")
+        self.assertEqual(get_hunter_payload_status("do not send"), "disposable")
         self.assertEqual(get_hunter_payload_status("unknown"), "unknown")
 
     @mock.patch("services.email_verification.settings")
@@ -275,7 +288,7 @@ class AuthenticationAndOwnershipTests(unittest.TestCase):
     def test_dashboard_stats_use_only_rows_returned_by_the_users_rls_client(self, mock_get_user_db):
         user_db = mock.Mock()
         user_db.table.return_value.select.return_value.limit.return_value.execute.return_value.data = [
-            {"id": "lead-a", "lead_score": 85, "status": "qualified", "emails": ["a@example.com"]}
+            {"id": "lead-a", "completeness_score": 85, "status": "qualified", "emails": ["a@example.com"]}
         ]
         mock_get_user_db.return_value = user_db
 
@@ -314,9 +327,8 @@ class LeadRescanOwnershipTests(unittest.IsolatedAsyncioTestCase):
     ):
         mock_fetch_html.return_value = ("https://example.com/", "<html><head><title>Example Co</title></head></html>")
         mock_build_validation.return_value = {
-            "data_quality_score": 95,
-            "validation_status": "passed",
-            "validation_summary": "Website reachable (+25)",
+            "validation_status": "verified",
+            "validation_summary": "Website: Reachable.",
             "validation_details": {},
             "validation_last_run_at": "2026-01-01T00:00:00+00:00",
         }
@@ -341,8 +353,9 @@ class LeadRescanOwnershipTests(unittest.IsolatedAsyncioTestCase):
         payload = save_query.upsert.call_args.args[0]
         self.assertEqual(payload["user_id"], "user-a")
         self.assertEqual(payload["status"], "qualified")
-        self.assertEqual(payload["data_quality_score"], 95)
-        self.assertEqual(payload["validation_status"], "passed")
+        self.assertEqual(payload["validation_status"], "verified")
+        self.assertIn("completeness_score", payload)
+        self.assertNotIn("lead_score", payload)
         self.assertEqual(save_query.upsert.call_args.kwargs["on_conflict"], "user_id,domain")
         self.assertEqual(result["lead"]["user_id"], "user-a")
 
@@ -353,7 +366,7 @@ class AutomaticValidationTests(unittest.IsolatedAsyncioTestCase):
         "services.lead_validation.validate_website_reachability",
         new_callable=mock.AsyncMock,
     )
-    async def test_automatic_validation_marks_a_reachable_lead_as_passed(
+    async def test_automatic_validation_marks_a_fully_checked_lead_as_verified(
         self, mock_website_check, mock_email_checks
     ):
         mock_website_check.return_value = {
@@ -361,23 +374,20 @@ class AutomaticValidationTests(unittest.IsolatedAsyncioTestCase):
             "reason": "Website is reachable.",
             "final_url": "https://example.com/",
         }
-        mock_email_checks.return_value = [{"status": "found"}]
+        mock_email_checks.return_value = [{"status": "found", "email": "hello@example.com"}]
 
         validation = await build_lead_validation(
             "https://example.com/",
             ["hello@example.com"],
-            [{"status": "accept_all", "score": 85}],
+            [{"status": "valid", "email": "hello@example.com"}],
         )
 
-        self.assertEqual(validation["data_quality_score"], 100)
-        self.assertEqual(validation["validation_status"], "passed")
-        self.assertIn("raw total 105/100, capped at 100", validation["validation_summary"])
-        self.assertEqual(validation["validation_details"]["raw_score"], 105)
-        self.assertEqual(validation["validation_details"]["final_score"], 100)
+        self.assertEqual(validation["validation_status"], "verified")
+        self.assertIn("Website: Reachable.", validation["validation_summary"])
         self.assertTrue(
             any(
-                "High Hunter email-verification confidence" in reason
-                for reason in validation["validation_details"]["score_reasons"]
+                "hello@example.com: Valid." in remark
+                for remark in validation["validation_details"]["remarks"]
             )
         )
 

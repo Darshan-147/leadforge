@@ -3,10 +3,10 @@
 import csv
 import io
 import uuid
-
 import boto3
 from fastapi import HTTPException
 from supabase import Client
+
 from core.config import settings
 from repositories.lead_repository import exportable_leads
 
@@ -46,7 +46,7 @@ def export_leads_csv_to_s3(db: Client, user_id: str) -> dict:
 
     fields = [
         "company_name", "domain", "website_url",
-        "emails", "phones", "lead_score",
+        "emails", "phones", "completeness_score",
         "status", "created_at",
     ]
 
