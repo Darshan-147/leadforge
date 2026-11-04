@@ -79,9 +79,14 @@ def compute_verification_status(
         if status == "found":
             passed += 1
             remarks.append(f"{email}: MX records found.")
-        elif status == "no_mx_record":
+        elif status in {"no_mx_record", "domain_not_found"}:
             failed += 1
-            remarks.append(f"{email}: {item.get('reason') or 'No MX record was found for this domain.'}")
+            fallback = (
+                "No MX record was found for this domain."
+                if status == "no_mx_record"
+                else "The domain does not exist in DNS."
+            )
+            remarks.append(f"{email}: {item.get('reason') or fallback}")
         elif (
             status == "not_checked" and "syntax is invalid" in reason.lower()
         ):
@@ -107,18 +112,30 @@ def compute_verification_status(
         email = item.get("email") or "Email address"
         status = str(item.get("status") or "unknown").lower()
         reason = item.get("reason")
+        score = item.get("score")
+        score_note = (
+            f" Hunter confidence: {score}/100."
+            if isinstance(score, (int, float))
+            else ""
+        )
         if status == "valid":
             passed += 1
-            remarks.append(f"{email}: Valid.")
-        elif status in {"invalid", "accept_all", "disposable", "webmail"}:
+            remarks.append(f"{email}: Valid." + score_note)
+        elif status == "invalid":
             failed += 1
-            label = {
-                "invalid": "Invalid",
-                "accept_all": "Accept-all (risky)",
-                "disposable": "Disposable (risky)",
-                "webmail": "Webmail address (risky)",
-            }[status]
-            remarks.append(f"{email}: {label}." + (f" {reason}" if reason else ""))
+            remarks.append(f"{email}: Invalid." + score_note + (f" {reason}" if reason else ""))
+        elif status == "disposable":
+            failed += 1
+            remarks.append(f"{email}: Disposable address (not suitable for professional outreach)." + score_note + (f" {reason}" if reason else ""))
+        elif status == "accept_all":
+            incomplete += 1
+            remarks.append(
+                f"{email}: Accept-all domain: individual mailbox deliverability could not be confirmed."
+                + score_note
+            )
+        elif status == "webmail":
+            incomplete += 1
+            remarks.append(f"{email}: Webmail address classification." + score_note + (f" {reason}" if reason else ""))
         else:
             incomplete += 1
             remarks.append(f"{email}: {reason or 'Individual verification is pending or unavailable.'}")
