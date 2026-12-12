@@ -261,26 +261,30 @@ The current rate limiter is process-local. It is not a distributed rate-limiting
 
 ## Testing
 
-Install development dependencies:
+Install development dependencies into the virtual environment you plan to use:
 
 ```powershell
-pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ```
 
-Run the automated test suite:
+Run the automated test suite (from `backend/`):
 
 ```powershell
+# Using the repository root virtual environment:
+..\.venv\Scripts\python.exe -m unittest discover -s tests -v
+
+# Or using backend\.venv (after installing requirements-dev.txt above):
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
 Run tests with coverage:
 
 ```powershell
-.\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests -v
-.\.venv\Scripts\python.exe -m coverage report -m
+..\.venv\Scripts\python.exe -m coverage run --source=api,core,models,repositories,services,utils -m unittest discover -s tests -v
+..\.venv\Scripts\python.exe -m coverage report -m
 ```
 
-The tests cover application structure, core behaviors, company-name extraction, authentication, 24-hour session expiration and ownership checks, URL safety, search filtering, completeness scoring, validation, Hunter caching and error handling, scan upsert behavior, lead deletion, filter-scoped exports, and AI assistant tool dispatch/confirmations.
+The tests cover application structure, core behaviors, company-name extraction, authentication, 24-hour session expiration and ownership checks, URL safety, discovery and caching, rate limiting, completeness scoring, validation, Hunter caching and error handling, scan upsert behavior, repository operations, lead deletion, filter-scoped S3 CSV exports, and AI assistant orchestration, tools, and confirmations.
 
 External dependencies are mocked to prevent tests from relying on live services or public websites.
 

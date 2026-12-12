@@ -14,11 +14,11 @@ from main import app, create_application
 
 class ApplicationStructureTests(unittest.TestCase):
     def test_application_factory_keeps_every_public_route_and_method(self):
+        openapi_paths = create_application().openapi()["paths"]
         route_methods = {
-            (route.path, method)
-            for route in create_application().routes
-            if hasattr(route, "methods")
-            for method in route.methods
+            (path, method.upper())
+            for path, methods in openapi_paths.items()
+            for method in methods
         }
         expected_routes = {
             ("/health", "GET"),
@@ -26,9 +26,14 @@ class ApplicationStructureTests(unittest.TestCase):
             ("/api/scan", "POST"),
             ("/api/leads", "GET"),
             ("/api/leads/{lead_id}/status", "PATCH"),
+            ("/api/leads/{lead_id}", "DELETE"),
             ("/api/leads/{lead_id}/validate", "POST"),
             ("/api/stats", "GET"),
             ("/api/exports/leads", "GET"),
+            ("/api/chat", "POST"),
+            ("/api/chat/stream", "POST"),
+            ("/api/chat/confirm", "POST"),
+            ("/api/chat/cancel", "POST"),
         }
         self.assertTrue(expected_routes.issubset(route_methods))
 
