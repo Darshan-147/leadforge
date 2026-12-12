@@ -23,7 +23,11 @@ from services.ai_confirmations import (
     create_pending_confirmation,
 )
 from services.ai_knowledge import get_product_knowledge
-from services.ai_orchestrator import _build_thinking_config, run_chat_turn, stream_chat_turn
+from services.ai_orchestrator import (
+    _build_thinking_config,
+    run_chat_turn,
+    stream_chat_turn,
+)
 from services.ai_tools import (
     cancel_action,
     dispatch_tool_call,
@@ -96,12 +100,18 @@ class AIAssistantTests(unittest.TestCase):
 
         res_email, _ = dispatch_tool_call(
             "prepare_create_lead",
-            {"company_name": "Acme", "website_url": "https://acme.com", "emails": ["not-an-email"]},
+            {
+                "company_name": "Acme",
+                "website_url": "https://acme.com",
+                "emails": ["not-an-email"],
+            },
             self.user_a,
         )
         self.assertIn("Invalid email format", res_email["error"])
 
-    def test_prepare_create_lead_requires_url_or_domain_and_bulk_delete_requires_filters(self):
+    def test_prepare_create_lead_requires_url_or_domain_and_bulk_delete_requires_filters(
+        self,
+    ):
         res, conf = dispatch_tool_call(
             "prepare_create_lead",
             {"company_name": "Acme"},
@@ -261,7 +271,9 @@ class AIAssistantTests(unittest.TestCase):
             preview={"action": "Delete"},
             expected_state={"lead_id": "lead-1"},
         )
-        _CONFIRMATIONS[expired.action_id].expires_at = datetime.now(timezone.utc) - timedelta(seconds=5)
+        _CONFIRMATIONS[expired.action_id].expires_at = datetime.now(
+            timezone.utc
+        ) - timedelta(seconds=5)
 
         with self.assertRaises(HTTPException) as exp_ctx:
             execute_confirmed_action(expired.action_id, self.user_a)
@@ -321,10 +333,24 @@ class AIAssistantTests(unittest.TestCase):
             call_count["n"] += 1
             if call_count["n"] == 1:
                 return _AsyncChunkIterator(
-                    [SimpleNamespace(candidates=[SimpleNamespace(content=SimpleNamespace(parts=[fc_part]))])]
+                    [
+                        SimpleNamespace(
+                            candidates=[
+                                SimpleNamespace(
+                                    content=SimpleNamespace(parts=[fc_part])
+                                )
+                            ]
+                        )
+                    ]
                 )
             return _AsyncChunkIterator(
-                [SimpleNamespace(candidates=[SimpleNamespace(content=SimpleNamespace(parts=[text_part]))])]
+                [
+                    SimpleNamespace(
+                        candidates=[
+                            SimpleNamespace(content=SimpleNamespace(parts=[text_part]))
+                        ]
+                    )
+                ]
             )
 
         fake_client = SimpleNamespace(
@@ -333,9 +359,9 @@ class AIAssistantTests(unittest.TestCase):
             )
         )
 
-        with mock.patch.object(settings, "gemini_api_key", "test-key"), mock.patch.object(
-            settings, "gemini_model", "gemini-2.5-flash"
-        ):
+        with mock.patch.object(
+            settings, "gemini_api_key", "test-key"
+        ), mock.patch.object(settings, "gemini_model", "gemini-2.5-flash"):
             result = asyncio.run(
                 run_chat_turn(
                     user=self.user_a,
@@ -369,9 +395,9 @@ class AIAssistantTests(unittest.TestCase):
                 events.append(ev)
             return events
 
-        with mock.patch.object(settings, "gemini_api_key", "test-key"), mock.patch.object(
-            settings, "gemini_model", "gemini-2.5-flash"
-        ):
+        with mock.patch.object(
+            settings, "gemini_api_key", "test-key"
+        ), mock.patch.object(settings, "gemini_model", "gemini-2.5-flash"):
             events = asyncio.run(collect())
 
         self.assertEqual(events[-1]["type"], "error")
@@ -385,7 +411,9 @@ class AIAssistantTests(unittest.TestCase):
             yield {"type": "delta", "text": "Hello from LeadForge AI!"}
             yield {"type": "done", "confirmations": [], "tools_used": []}
 
-        with mock.patch("api.routers.chat.stream_chat_turn", side_effect=fake_stream_turn):
+        with mock.patch(
+            "api.routers.chat.stream_chat_turn", side_effect=fake_stream_turn
+        ):
             response = client.post(
                 "/api/chat/stream",
                 json={"message": "Hi", "history": []},
@@ -393,7 +421,9 @@ class AIAssistantTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("text/event-stream", response.headers["content-type"])
-        lines = [line for line in response.text.splitlines() if line.startswith("data: ")]
+        lines = [
+            line for line in response.text.splitlines() if line.startswith("data: ")
+        ]
         events = [json.loads(line[6:]) for line in lines]
         self.assertEqual(events[0]["text"], "Hello from LeadForge AI!")
         self.assertEqual(events[1]["type"], "done")

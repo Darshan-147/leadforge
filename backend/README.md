@@ -1,6 +1,6 @@
 # LeadForge Backend
 
-It is a FastAPI application that powers B2B lead discovery, website scanning, lead management, data validation, and CSV exports. It integrates Supabase for authentication and PostgreSQL storage, DDGS for company discovery, optional Hunter API verification, and Amazon S3 for private CSV exports.
+It is a FastAPI application that powers B2B lead discovery, website scanning, lead management (including deletion), data validation, an optional Google Gemini AI assistant, and CSV exports. It integrates Supabase for authentication and PostgreSQL storage, DDGS for company discovery, optional Hunter API verification, optional Google Gemini for AI assistance, and Amazon S3 for private CSV exports.
 
 ## Architecture and Responsibilities
 
@@ -8,7 +8,7 @@ The backend follows a modular architecture that separates HTTP request handling,
 
 ### API Layer
 
-The API layer exposes REST endpoints for the application's features, including company discovery, website scanning, lead retrieval, status updates, validation, statistics, health checks, and CSV exports.
+The API layer exposes REST endpoints for the application's features, including company discovery, website scanning, lead retrieval, status updates, lead deletion, validation, statistics, health checks, filter-scoped CSV exports, and AI assistant chat/confirmations.
 
 The application uses FastAPI routers to keep endpoints organized by functionality. The main application entry point initializes the FastAPI application, configures CORS middleware, and registers these routers.
 
@@ -26,10 +26,11 @@ The service layer contains the main application workflows:
 
 - **Company discovery:** Searches for candidate company websites using DDGS.
 - **Website scanning:** Fetches accessible public web pages and extracts company information and contact signals.
-- **Lead scoring:** Calculates heuristic scores using available company and contact information.
-- **Lead validation:** Evaluates data quality and contact signals.
+- **Lead scoring:** Calculates heuristic completeness scores (0–100) using available company and contact information.
+- **Lead validation:** Evaluates data quality and contact signals to derive `validation_status`.
 - **Email verification:** Checks email syntax, DNS MX records, and optional Hunter API verification results.
-- **CSV export:** Generates CSV files, uploads them to a private Amazon S3 bucket, and provides temporary download URLs.
+- **AI assistant:** Orchestrates Google Gemini (`google-genai`) with SSE streaming, grounded product knowledge, allowlisted lead-management tools, and a user-bound single-use confirmation store for write operations.
+- **CSV export:** Generates filter-scoped CSV files, uploads them to a private Amazon S3 bucket, and provides temporary download URLs.
 
 ### Data Access
 
@@ -39,7 +40,7 @@ The repository layer isolates database operations for lead records and cached em
 
 Shared utility functions handle URL parsing, normalization, and safety checks.
 
-The automated test suite verifies application structure and core behaviors, including company-name extraction, URL safety, search filtering, scoring, validation, email-verification caching, and scan upsert behavior. External services are mocked so the tests do not require live calls to Supabase, Hunter, DNS, DDGS, or public websites.
+The automated test suite verifies application structure and core behaviors, including company-name extraction, URL safety, search filtering, completeness scoring, validation, email-verification caching, scan upsert behavior, lead deletion and filter-scoped exports, 24-hour session expiration, and AI assistant tool dispatch/confirmations. External services are mocked so the tests do not require live calls to Supabase, Hunter, Gemini, DNS, DDGS, or public websites.
 
 ## Setup
 
@@ -50,6 +51,7 @@ The automated test suite verifies application structure and core behaviors, incl
 - A Supabase project
 - AWS S3 credentials or an appropriate AWS IAM role for CSV exports
 - A Hunter API key if optional Hunter verification is enabled
+- A Google Gemini API key if the optional AI assistant is enabled
 
 ### Install Dependencies
 
@@ -91,24 +93,31 @@ The API will be available at:
 
 Configure the following variables in the backend `.env` file or in the deployment environment.
 
-| Variable | Required | Purpose |
-|---|---|---|
-| `SUPABASE_URL` | Yes | Supabase project URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Backend-only token verification, ownership checks, and Hunter cache access |
-| `SUPABASE_PUBLISHABLE_KEY` | Yes | Used for request-scoped, Row Level Security-protected database access |
-| `FRONTEND_ORIGIN` | For deployment | Comma-separated list of permitted frontend origins for CORS |
-| `MAX_PAGES_PER_SCAN` | No | Configures the scanner's page limit; the implementation caps scans at five pages |
-| `REQUEST_TIMEOUT_SECONDS` | No | HTTP request timeout for website scanning |
-| `HUNTER_API_KEY` | No | Enables optional Hunter email verification |
-| `HUNTER_API_BASE_URL` | No | Hunter API base URL |
-| `HUNTER_VERIFY_LIMIT_PER_SCAN` | No | Limits Hunter verification requests per scan |
-| `HUNTER_MAX_EMAILS_PER_SCAN` | No | Optional limit on the number of email addresses processed per scan |
-| `HUNTER_CACHE_TTL_HOURS` | No | Cache lifetime for Hunter verification results |
-| `HUNTER_TIMEOUT_SECONDS` | No | Timeout for Hunter API requests |
-| `AWS_S3_BUCKET` | For S3 exports | Name of the private S3 bucket used for CSV exports |
-| `AWS_REGION` | For S3 exports | AWS region containing the S3 bucket |
-| `AWS_ACCESS_KEY_ID` | If using static AWS credentials | AWS access key for backend access to S3 |
-| `AWS_SECRET_ACCESS_KEY` | If using static AWS credentials | AWS secret access key for backend access to S3 |
+| Variable                       | Required                        | Purpose                                                                          |
+| ------------------------------ | ------------------------------- | -------------------------------------------------------------------------------- |
+| `SUPABASE_URL`                 | Yes                             | Supabase project URL                                                             |
+| `SUPABASE_SERVICE_ROLE_KEY`    | Yes                             | Backend-only token verification, ownership checks, and Hunter cache access       |
+| `SUPABASE_PUBLISHABLE_KEY`     | Yes                             | Used for request-scoped, Row Level Security-protected database access            |
+| `FRONTEND_ORIGIN`              | For deployment                  | Comma-separated list of permitted frontend origins for CORS                      |
+| `MAX_PAGES_PER_SCAN`           | No                              | Configures the scanner's page limit; the implementation caps scans at five pages |
+| `REQUEST_TIMEOUT_SECONDS`      | No                              | HTTP request timeout for website scanning                                        |
+| `HUNTER_API_KEY`               | No                              | Enables optional Hunter email verification                                       |
+| `HUNTER_API_BASE_URL`          | No                              | Hunter API base URL                                                              |
+| `HUNTER_VERIFY_LIMIT_PER_SCAN` | No                              | Limits Hunter verification requests per scan                                     |
+| `HUNTER_MAX_EMAILS_PER_SCAN`   | No                              | Optional limit on the number of email addresses processed per scan               |
+| `HUNTER_CACHE_TTL_HOURS`       | No                              | Cache lifetime for Hunter verification results                                   |
+| `HUNTER_TIMEOUT_SECONDS`       | No                              | Timeout for Hunter API requests                                                  |
+| `AWS_S3_BUCKET`                | For S3 exports                  | Name of the private S3 bucket used for CSV exports                               |
+| `AWS_REGION`                   | For S3 exports                  | AWS region containing the S3 bucket                                              |
+| `AWS_ACCESS_KEY_ID`            | If using static AWS credentials | AWS access key for backend access to S3                                          |
+| `AWS_SECRET_ACCESS_KEY`        | If using static AWS credentials | AWS secret access key for backend access to S3                                   |
+| `GEMINI_API_KEY`               | For AI assistant                | Google Gemini API key for the `/api/chat*` assistant endpoints                   |
+| `GEMINI_MODEL`                 | No                              | Overrides the default Gemini model used by the AI orchestrator                   |
+| `GEMINI_THINKING_LEVEL`        | No                              | Optional thinking level configuration for supported Gemini models                |
+| `AI_REQUEST_TIMEOUT_SECONDS`   | No                              | Timeout in seconds for Gemini API requests (default `30.0`)                      |
+| `AI_MAX_TOOL_CALLS`            | No                              | Maximum tool-call iterations per AI chat turn (default `5`)                      |
+| `AI_MAX_HISTORY_MESSAGES`      | No                              | Maximum prior messages retained in AI chat context (default `20`)                |
+| `AI_CONFIRMATION_TTL_SECONDS`  | No                              | Lifetime in seconds for pending AI write confirmations (default `300`)           |
 
 See [`.env.example`](.env.example) for the available defaults.
 
@@ -130,24 +139,29 @@ Protected API requests must include the Supabase access token in the `Authorizat
 Authorization: Bearer <SUPABASE_ACCESS_TOKEN>
 ```
 
-The backend verifies the token before processing protected operations. Database operations use the authenticated user's context and Row Level Security (RLS) to isolate user-owned records.
+The backend verifies the token before processing protected operations and enforces a 24-hour maximum session age from the user's `last_sign_in_at` timestamp (returning `401 Unauthorized` when expired). Database operations use the authenticated user's context and Row Level Security (RLS) to isolate user-owned records.
 
-Lead status updates and validation operations also check record ownership. Attempts to modify another user's lead are rejected with an HTTP `403 Forbidden` response.
+Lead status updates, deletion, and validation operations also check record ownership. Attempts to modify or delete another user's lead are rejected with an HTTP `403 Forbidden` response.
 
 The `GET /health` endpoint is public and does not require authentication.
 
 ## API Reference
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/health` | Returns the backend health status |
-| `POST` | `/api/discover` | Discovers candidate company websites based on industry, location, keywords, and country |
-| `POST` | `/api/scan` | Scans a website, extracts company information, evaluates lead signals, and saves the result |
-| `GET` | `/api/leads` | Retrieves and filters the authenticated user's leads |
-| `PATCH` | `/api/leads/{lead_id}/status` | Updates a lead's pipeline status |
-| `POST` | `/api/leads/{lead_id}/validate` | Reruns validation for a specific lead |
-| `GET` | `/api/stats` | Returns lead statistics for the authenticated user |
-| `GET` | `/api/exports/leads` | Generates a CSV export, uploads it to S3, and returns a temporary download URL |
+| Method  | Endpoint                        | Description                                                                                 |
+| ------- | ------------------------------- | ------------------------------------------------------------------------------------------- |
+| `GET`   | `/health`                       | Returns the backend health status                                                           |
+| `POST`  | `/api/discover`                 | Discovers candidate company websites based on industry, location, keywords, and country     |
+| `POST`  | `/api/scan`                     | Scans a website, extracts company information, evaluates lead signals, and saves the result |
+| `GET`    | `/api/leads`                    | Retrieves and filters the authenticated user's leads                                        |
+| `PATCH`  | `/api/leads/{lead_id}/status`   | Updates a lead's pipeline status                                                            |
+| `DELETE` | `/api/leads/{lead_id}`          | Deletes a user-owned lead                                                                   |
+| `POST`   | `/api/leads/{lead_id}/validate` | Reruns validation for a specific lead                                                       |
+| `GET`    | `/api/stats`                    | Returns lead statistics for the authenticated user                                          |
+| `GET`    | `/api/exports/leads`            | Generates a filter-scoped CSV export, uploads it to S3, and returns a temporary URL         |
+| `POST`   | `/api/chat`                     | Processes an AI assistant message and returns the full reply                                |
+| `POST`   | `/api/chat/stream`              | Streams AI assistant deltas, tool statuses, and confirmation previews over SSE              |
+| `POST`   | `/api/chat/confirm`             | Executes a pending AI write action after explicit user confirmation                         |
+| `POST`   | `/api/chat/cancel`              | Cancels a pending AI write action without modifying records                                 |
 
 ### Company Discovery
 
@@ -165,7 +179,7 @@ Scanning is deliberately bounded by page limits and request timeouts. It does no
 
 ### Lead Management
 
-The lead-management endpoints retrieve records, filter results, update statuses, and return dashboard statistics for the authenticated user.
+The lead-management endpoints retrieve records, filter results, update statuses, delete leads, and return dashboard statistics for the authenticated user.
 
 Supported lead statuses are:
 
@@ -176,9 +190,17 @@ Supported lead statuses are:
 
 The backend enforces user-specific data access through authenticated database operations and RLS policies.
 
+### AI Assistant
+
+The `/api/chat*` endpoints power the authenticated AI assistant using Google Gemini (`google-genai`):
+
+- **Streaming & synchronous turns:** `POST /api/chat/stream` emits Server-Sent Events (`delta`, `tool_status`, `confirmation`, `error`, `done`), while `POST /api/chat` collects the turn into a single JSON response.
+- **Allowlisted tools:** The model can call Pydantic-validated tools for grounded product knowledge (`get_product_knowledge`), lead search/inspection (`search_leads`, `get_lead`), and quality analysis (`analyze_lead_quality`).
+- **Confirmation-gated writes:** Mutating tools (`prepare_create_lead`, `prepare_update_lead`, `prepare_delete_lead`, `prepare_bulk_delete_leads`) never write directly to the database. They create a user-bound, single-use, TTL-enforced pending confirmation (`ai_confirmations.py`) that only executes when `POST /api/chat/confirm` is called, or is discarded via `POST /api/chat/cancel`.
+
 ### Lead Validation
 
-Lead validation evaluates available company and contact information, including website reachability, email syntax, DNS MX records, and optional Hunter verification signals.
+Lead validation evaluates available company and contact information, including website reachability, email syntax, DNS MX records, and optional Hunter verification signals, to assign `validation_status` (`verified`, `partially_verified`, `needs_attention`, or `not_verified`).
 
 Validation results are intended to help assess data quality. They do not guarantee that an email address is deliverable or that a lead is commercially qualified.
 
@@ -200,15 +222,15 @@ Cache access is restricted to backend operations.
 
 For database initialization, migration instructions, and RLS policies, see the [database README](../database/README.md).
 
-## Lead Scoring and Data Quality
+## Completeness Scoring and Data Quality
 
-LeadForge uses heuristic scoring to help users prioritize discovered companies.
+LeadForge uses heuristic completeness scoring (`completeness_score`, 0–100) to help users see how much contact and business data was extracted for each company.
 
-The lead score starts with a baseline for a publicly accessible website and adjusts according to available signals, such as company name, description, email, phone, and social links. The score is capped at 100.
+The completeness score awards points for a publicly accessible website (+15), a company name from a trusted extraction source (+20), a company description (+15), email contact signals (+25), phone contact signals (+15), and social profile links (+10), capped at 100.
 
-Data-quality scoring considers signals such as website reachability, email syntax, DNS MX records, and available Hunter confidence information.
+Validation status (`verified`, `partially_verified`, `needs_attention`, `not_verified`) is derived separately from technical checks such as website reachability, email syntax, DNS MX records, and available Hunter verification results.
 
-These scores are advisory indicators, not guarantees of business relevance, contact accuracy, or email deliverability.
+These scores and statuses are advisory indicators, not guarantees of business relevance, contact accuracy, or email deliverability.
 
 ## CSV Export and Amazon S3
 
@@ -216,8 +238,8 @@ LeadForge exports authenticated users' leads to CSV and stores the generated fil
 
 The workflow is:
 
-1. The frontend requests `GET /api/exports/leads` with the user's Supabase access token.
-2. The backend authenticates the user and retrieves that user's leads.
+1. The frontend requests `GET /api/exports/leads` with the user's Supabase access token and optional `search`, `status`, and `min_score` filter parameters.
+2. The backend authenticates the user and retrieves matching leads for that user.
 3. The backend generates a CSV file.
 4. The file is uploaded to the configured private S3 bucket under a user-specific prefix.
 5. The backend returns a presigned download URL.
@@ -258,7 +280,7 @@ Run tests with coverage:
 .\.venv\Scripts\python.exe -m coverage report -m
 ```
 
-The tests cover application structure, core behaviors, company-name extraction, authentication and ownership checks, URL safety, search filtering, scoring, validation, Hunter caching and error handling, and scan upsert behavior.
+The tests cover application structure, core behaviors, company-name extraction, authentication, 24-hour session expiration and ownership checks, URL safety, search filtering, completeness scoring, validation, Hunter caching and error handling, scan upsert behavior, lead deletion, filter-scoped exports, and AI assistant tool dispatch/confirmations.
 
 External dependencies are mocked to prevent tests from relying on live services or public websites.
 
@@ -278,7 +300,6 @@ Refer to the [root README](../README.md) for the overall architecture, request f
 - Website scanning depends on publicly accessible pages and can produce incomplete or inconsistent extraction results.
 - Email verification depends on available DNS information and the optional external Hunter service.
 - Scanning and lead processing are synchronous; background job queues and scheduled scans are not implemented.
-- Automatic retries and distributed rate limiting are not implemented.
+- Automatic retries, distributed rate limiting, and distributed AI confirmation storage are not implemented (rate-limit counters and pending AI confirmations live in single-process memory).
 - URL validation reduces SSRF risk but does not replace production network egress restrictions and DNS-rebinding defenses.
 - Lead scoring and data-quality scores are heuristic indicators, not guarantees of lead quality or email deliverability.
-

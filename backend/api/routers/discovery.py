@@ -7,7 +7,6 @@ from core.security import AuthenticatedUser, require_user
 from models.requests import DiscoverRequest
 from services.discovery_service import discover_candidates
 
-
 router = APIRouter(tags=["discovery"])
 
 

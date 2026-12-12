@@ -29,11 +29,15 @@ from services.scanning_service import extract_page, is_access_challenge_page
 
 class CompanyNameExtractionTests(unittest.IsolatedAsyncioTestCase):
     def test_missing_title_does_not_award_company_name_points(self):
-        result = extract_page("https://acme.com", "<html><head></head><body></body></html>")
+        result = extract_page(
+            "https://acme.com", "<html><head></head><body></body></html>"
+        )
 
         self.assertIsNone(result["company_name"])
         self.assertIsNone(result["company_name_source"])
-        self.assertEqual(score_company_name(result["company_name"], result["company_name_source"]), 0)
+        self.assertEqual(
+            score_company_name(result["company_name"], result["company_name_source"]), 0
+        )
         _, reasons = score_completeness(
             result["company_name"],
             None,
@@ -64,7 +68,9 @@ class CompanyNameExtractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(reasons), 6)
 
     def test_generic_title_is_rejected(self):
-        result = extract_page("https://acme.com", "<html><head><title>Home</title></head></html>")
+        result = extract_page(
+            "https://acme.com", "<html><head><title>Home</title></head></html>"
+        )
 
         self.assertIsNone(result["company_name"])
         self.assertIsNone(result["company_name_source"])
@@ -132,22 +138,28 @@ class CompanyNameExtractionTests(unittest.IsolatedAsyncioTestCase):
 
     def test_hunter_status_mapping_handles_common_variants(self):
         self.assertEqual(get_hunter_payload_status("accept_all"), "accept_all")
-        self.assertEqual(get_hunter_payload_status("rate_limit_exceeded"), "rate_limited")
+        self.assertEqual(
+            get_hunter_payload_status("rate_limit_exceeded"), "rate_limited"
+        )
         self.assertEqual(get_hunter_payload_status("not checked"), "not_checked")
         self.assertEqual(get_hunter_payload_status("do not send"), "disposable")
         self.assertEqual(get_hunter_payload_status("unknown"), "unknown")
 
     @mock.patch("services.email_verification.settings")
     @mock.patch("services.email_verification.httpx.AsyncClient")
-    async def test_verify_email_with_hunter_uses_cache_and_success_response(self, mock_client, mock_settings):
+    async def test_verify_email_with_hunter_uses_cache_and_success_response(
+        self, mock_client, mock_settings
+    ):
         mock_db = mock.Mock()
-        mock_db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = [{
-            "email": "alice@example.com",
-            "status": "accept_all",
-            "score": 72,
-            "details": {"source": "hunter"},
-            "checked_at": datetime.now(timezone.utc).isoformat(),
-        }]
+        mock_db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = [
+            {
+                "email": "alice@example.com",
+                "status": "accept_all",
+                "score": 72,
+                "details": {"source": "hunter"},
+                "checked_at": datetime.now(timezone.utc).isoformat(),
+            }
+        ]
         mock_settings.hunter_api_key = "test-key"
         mock_settings.hunter_cache_ttl_hours = 24
         mock_settings.hunter_timeout_seconds = 6.0
@@ -160,9 +172,13 @@ class CompanyNameExtractionTests(unittest.IsolatedAsyncioTestCase):
 
     @mock.patch("services.email_verification.settings")
     @mock.patch("services.email_verification.httpx.AsyncClient")
-    async def test_verify_email_with_hunter_handles_missing_key_and_invalid_credentials(self, mock_client, mock_settings):
+    async def test_verify_email_with_hunter_handles_missing_key_and_invalid_credentials(
+        self, mock_client, mock_settings
+    ):
         mock_db = mock.Mock()
-        mock_db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = []
+        mock_db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = (
+            []
+        )
         mock_settings.hunter_api_key = ""
         mock_settings.hunter_cache_ttl_hours = 24
 
@@ -180,9 +196,13 @@ class CompanyNameExtractionTests(unittest.IsolatedAsyncioTestCase):
 
     @mock.patch("services.email_verification.settings")
     @mock.patch("services.email_verification.httpx.AsyncClient")
-    async def test_verify_email_with_hunter_handles_rate_limits_and_timeouts(self, mock_client, mock_settings):
+    async def test_verify_email_with_hunter_handles_rate_limits_and_timeouts(
+        self, mock_client, mock_settings
+    ):
         mock_db = mock.Mock()
-        mock_db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = []
+        mock_db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = (
+            []
+        )
         mock_settings.hunter_api_key = "test-key"
         mock_settings.hunter_cache_ttl_hours = 24
         mock_settings.hunter_timeout_seconds = 6.0
@@ -196,7 +216,9 @@ class CompanyNameExtractionTests(unittest.IsolatedAsyncioTestCase):
         result = await verify_email_with_hunter(mock_db, "retry@example.com")
         self.assertEqual(result["status"], "rate_limited")
 
-        mock_client.return_value.__aenter__.return_value.get.side_effect = TimeoutError()
+        mock_client.return_value.__aenter__.return_value.get.side_effect = (
+            TimeoutError()
+        )
         result = await verify_email_with_hunter(mock_db, "timeout@example.com")
         self.assertEqual(result["status"], "verification_unavailable")
 
@@ -246,7 +268,9 @@ class AuthenticationAndOwnershipTests(unittest.TestCase):
         client = TestClient(app)
         self.assertEqual(client.get("/api/leads").status_code, 401)
         self.assertEqual(
-            client.get("/api/leads", headers={"Authorization": "Bearer bad-token"}).status_code,
+            client.get(
+                "/api/leads", headers={"Authorization": "Bearer bad-token"}
+            ).status_code,
             401,
         )
 
@@ -271,7 +295,9 @@ class AuthenticationAndOwnershipTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 403)
 
     @mock.patch("api.routers.leads.get_user_db")
-    def test_authenticated_list_uses_the_request_users_rls_client(self, mock_get_user_db):
+    def test_authenticated_list_uses_the_request_users_rls_client(
+        self, mock_get_user_db
+    ):
         user_db = mock.Mock()
         user_db.table.return_value.select.return_value.gte.return_value.order.return_value.limit.return_value.execute.return_value.data = [
             {"id": "lead-a", "user_id": "user-a", "domain": "a.example"}
@@ -285,19 +311,35 @@ class AuthenticationAndOwnershipTests(unittest.TestCase):
         mock_get_user_db.assert_called_once_with(user)
 
     @mock.patch("api.routers.stats.get_user_db")
-    def test_dashboard_stats_use_only_rows_returned_by_the_users_rls_client(self, mock_get_user_db):
+    def test_dashboard_stats_use_only_rows_returned_by_the_users_rls_client(
+        self, mock_get_user_db
+    ):
         user_db = mock.Mock()
         user_db.table.return_value.select.return_value.limit.return_value.execute.return_value.data = [
-            {"id": "lead-a", "completeness_score": 85, "status": "qualified", "emails": ["a@example.com"]}
+            {
+                "id": "lead-a",
+                "completeness_score": 85,
+                "status": "qualified",
+                "emails": ["a@example.com"],
+            }
         ]
         mock_get_user_db.return_value = user_db
 
         result = stats(user=AuthenticatedUser(id="user-a", access_token="token-a"))
 
-        self.assertEqual(result, {"total": 1, "qualified": 1, "with_email": 1, "high_score": 1})
+        self.assertEqual(
+            result, {"total": 1, "qualified": 1, "with_email": 1, "high_score": 1}
+        )
 
-    def test_ownership_migration_defines_composite_unique_key_and_all_rls_policies(self):
-        migration = (Path(__file__).parents[2] / "database" / "migrations" / "005_add_lead_ownership.sql").read_text()
+    def test_ownership_migration_defines_composite_unique_key_and_all_rls_policies(
+        self,
+    ):
+        migration = (
+            Path(__file__).parents[2]
+            / "database"
+            / "migrations"
+            / "005_add_lead_ownership.sql"
+        ).read_text()
         self.assertIn("on public.leads (user_id, domain)", migration)
         self.assertIn("check (user_id is not null) not valid", migration)
         for operation in ("for select", "for insert", "for update", "for delete"):
@@ -322,10 +364,19 @@ class LeadRescanOwnershipTests(unittest.IsolatedAsyncioTestCase):
         return_value="https://example.com/",
     )
     async def test_rescan_keeps_the_same_users_qualified_status(
-        self, _normalized_url, mock_client, mock_fetch_html, mock_get_user_db, mock_get_db,
-        _verify_hunter, mock_build_validation,
+        self,
+        _normalized_url,
+        mock_client,
+        mock_fetch_html,
+        mock_get_user_db,
+        mock_get_db,
+        _verify_hunter,
+        mock_build_validation,
     ):
-        mock_fetch_html.return_value = ("https://example.com/", "<html><head><title>Example Co</title></head></html>")
+        mock_fetch_html.return_value = (
+            "https://example.com/",
+            "<html><head><title>Example Co</title></head></html>",
+        )
         mock_build_validation.return_value = {
             "validation_status": "verified",
             "validation_summary": "Website: Reachable.",
@@ -356,7 +407,9 @@ class LeadRescanOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["validation_status"], "verified")
         self.assertIn("completeness_score", payload)
         self.assertNotIn("lead_score", payload)
-        self.assertEqual(save_query.upsert.call_args.kwargs["on_conflict"], "user_id,domain")
+        self.assertEqual(
+            save_query.upsert.call_args.kwargs["on_conflict"], "user_id,domain"
+        )
         self.assertEqual(result["lead"]["user_id"], "user-a")
 
 
@@ -374,7 +427,9 @@ class AutomaticValidationTests(unittest.IsolatedAsyncioTestCase):
             "reason": "Website is reachable.",
             "final_url": "https://example.com/",
         }
-        mock_email_checks.return_value = [{"status": "found", "email": "hello@example.com"}]
+        mock_email_checks.return_value = [
+            {"status": "found", "email": "hello@example.com"}
+        ]
 
         validation = await build_lead_validation(
             "https://example.com/",

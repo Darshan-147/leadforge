@@ -2,7 +2,6 @@
 
 from typing import Any
 
-
 TRUSTED_COMPANY_NAME_SOURCES = {
     "page_title",
     "og_site_name",
@@ -45,7 +44,9 @@ def score_completeness(
         reasons.append(f"Company name identified (+{company_name_score})")
     if description:
         score += COMPLETENESS_WEIGHTS["description"]
-        reasons.append(f"Company description found (+{COMPLETENESS_WEIGHTS['description']})")
+        reasons.append(
+            f"Company description found (+{COMPLETENESS_WEIGHTS['description']})"
+        )
     if emails:
         score += COMPLETENESS_WEIGHTS["email"]
         reasons.append(f"Email contact signal found (+{COMPLETENESS_WEIGHTS['email']})")
@@ -54,11 +55,12 @@ def score_completeness(
         reasons.append(f"Phone contact signal found (+{COMPLETENESS_WEIGHTS['phone']})")
     if socials:
         score += COMPLETENESS_WEIGHTS["social"]
-        reasons.append(f"Social profile links found (+{COMPLETENESS_WEIGHTS['social']})")
+        reasons.append(
+            f"Social profile links found (+{COMPLETENESS_WEIGHTS['social']})"
+        )
     return min(score, 100), reasons
 
 
 def score_lead(*args: Any, **kwargs: Any) -> tuple[int, list[str]]:
     """Backward-compatible alias for the former lead-score calculation."""
     return score_completeness(*args, **kwargs)
-

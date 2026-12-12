@@ -35,7 +35,11 @@ export const QUICK_ACTIONS = [
 
 export type ConfirmationPreview = {
   action_id: string;
-  operation: "create_lead" | "update_lead" | "delete_lead" | "bulk_delete_leads";
+  operation:
+    | "create_lead"
+    | "update_lead"
+    | "delete_lead"
+    | "bulk_delete_leads";
   preview: {
     action?: string;
     note?: string;
@@ -90,7 +94,8 @@ type LeadAssistantProps = {
 };
 
 function makeMessageId(): string {
-  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+  return typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
@@ -122,8 +127,10 @@ function ConfirmationCard({
   onConfirm: (actionId: string) => void;
   onCancel: (actionId: string) => void;
 }) {
-  const { preview, operation, reversible, resolution, resolutionMessage } = confirmation;
-  const isDestructive = operation === "delete_lead" || operation === "bulk_delete_leads";
+  const { preview, operation, reversible, resolution, resolutionMessage } =
+    confirmation;
+  const isDestructive =
+    operation === "delete_lead" || operation === "bulk_delete_leads";
 
   return (
     <div
@@ -157,15 +164,18 @@ function ConfirmationCard({
             {preview.lead.company_name || preview.lead.domain}
           </div>
           <div>
-            <span className="font-medium">Website:</span> {preview.lead.website_url}
+            <span className="font-medium">Website:</span>{" "}
+            {preview.lead.website_url}
           </div>
           {preview.lead.emails && preview.lead.emails.length > 0 && (
             <div>
-              <span className="font-medium">Emails:</span> {preview.lead.emails.join(", ")}
+              <span className="font-medium">Emails:</span>{" "}
+              {preview.lead.emails.join(", ")}
             </div>
           )}
           <div>
-            <span className="font-medium">Status:</span> {preview.lead.status || "new"} · Score:{" "}
+            <span className="font-medium">Status:</span>{" "}
+            {preview.lead.status || "new"} · Score:{" "}
             {preview.lead.completeness_score ?? 0}/100
           </div>
         </dl>
@@ -179,8 +189,11 @@ function ConfirmationCard({
           {preview.changes.map((change) => (
             <div key={change.field} className="rounded bg-white/80 px-2 py-1">
               <span className="font-medium">{change.field}:</span>{" "}
-              <span className="text-slate-500">{formatValue(change.from)}</span> {"->"}{" "}
-              <span className="font-semibold text-slate-900">{formatValue(change.to)}</span>
+              <span className="text-slate-500">{formatValue(change.from)}</span>{" "}
+              {"->"}{" "}
+              <span className="font-semibold text-slate-900">
+                {formatValue(change.to)}
+              </span>
             </div>
           ))}
         </div>
@@ -193,7 +206,9 @@ function ConfirmationCard({
           </span>{" "}
           ({preview.record.domain})
           {preview.record.emails && preview.record.emails.length > 0 && (
-            <div className="text-slate-500">{preview.record.emails.join(", ")}</div>
+            <div className="text-slate-500">
+              {preview.record.emails.join(", ")}
+            </div>
           )}
         </div>
       )}
@@ -202,7 +217,10 @@ function ConfirmationCard({
         <ul className="mt-2 max-h-28 space-y-1 overflow-y-auto text-[11px] text-slate-700">
           {preview.records.map((rec, idx) => (
             <li key={rec.id || idx} className="rounded bg-white/80 px-2 py-1">
-              <span className="font-medium">{rec.company_name || rec.domain}</span> ({rec.domain})
+              <span className="font-medium">
+                {rec.company_name || rec.domain}
+              </span>{" "}
+              ({rec.domain})
             </li>
           ))}
         </ul>
@@ -210,7 +228,9 @@ function ConfirmationCard({
 
       {(preview.warning || preview.note) && (
         <p className="mt-2 flex items-start gap-1.5 text-[11px] text-slate-600">
-          {isDestructive && <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-rose-600" />}
+          {isDestructive && (
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-rose-600" />
+          )}
           <span>{preview.warning || preview.note}</span>
         </p>
       )}
@@ -286,7 +306,9 @@ export default function LeadAssistant({
   const handleExpiredSession = useCallback(async () => {
     setIsAuthenticated(false);
     resetSessionState();
-    await createClient().auth.signOut().catch(() => {});
+    await createClient()
+      .auth.signOut()
+      .catch(() => {});
     if (onSessionExpired) {
       onSessionExpired();
     } else if (typeof window !== "undefined") {
@@ -302,7 +324,10 @@ export default function LeadAssistant({
       .getSession()
       .then(({ data: { session } }) => {
         if (!active) return;
-        if (session?.access_token && !isSessionExpired(session.user?.last_sign_in_at)) {
+        if (
+          session?.access_token &&
+          !isSessionExpired(session.user?.last_sign_in_at)
+        ) {
           setIsAuthenticated(true);
         } else {
           setIsAuthenticated(false);
@@ -339,11 +364,16 @@ export default function LeadAssistant({
     }
   }, [messages, isSending, isOpen, isMinimized]);
 
-  const getValidTokenOrExpire = useCallback(async (): Promise<string | null> => {
+  const getValidTokenOrExpire = useCallback(async (): Promise<
+    string | null
+  > => {
     const {
       data: { session },
     } = await createClient().auth.getSession();
-    if (!session?.access_token || isSessionExpired(session.user?.last_sign_in_at)) {
+    if (
+      !session?.access_token ||
+      isSessionExpired(session.user?.last_sign_in_at)
+    ) {
       await handleExpiredSession();
       return null;
     }
@@ -495,7 +525,14 @@ export default function LeadAssistant({
         setErrorText(message);
         setLastFailedPrompt(trimmed);
         setMessages((prev) =>
-          prev.filter((m) => !(m.id === assistantMsgId && !m.content && !m.confirmations?.length)),
+          prev.filter(
+            (m) =>
+              !(
+                m.id === assistantMsgId &&
+                !m.content &&
+                !m.confirmations?.length
+              ),
+          ),
         );
       } finally {
         setIsSending(false);
@@ -558,7 +595,9 @@ export default function LeadAssistant({
             {
               id: makeMessageId(),
               role: "assistant",
-              content: data.message || "The record changed. Please review the updated preview.",
+              content:
+                data.message ||
+                "The record changed. Please review the updated preview.",
               confirmations: [nextConfirmation],
             },
           ]);
@@ -589,7 +628,9 @@ export default function LeadAssistant({
           await onLeadsMutated();
         }
       } catch (err) {
-        setErrorText(err instanceof Error ? err.message : "Confirmation failed.");
+        setErrorText(
+          err instanceof Error ? err.message : "Confirmation failed.",
+        );
       } finally {
         setActionBusyId(null);
       }
@@ -677,7 +718,9 @@ export default function LeadAssistant({
                 <Sparkles className="size-4" aria-hidden="true" />
               </div>
               <div>
-                <h2 className="text-sm font-semibold leading-tight">LeadForge AI</h2>
+                <h2 className="text-sm font-semibold leading-tight">
+                  LeadForge AI
+                </h2>
                 <p className="text-[11px] text-slate-300">
                   Product guide & lead assistant
                 </p>
@@ -711,7 +754,9 @@ export default function LeadAssistant({
                 <button
                   type="button"
                   onClick={() => setIsMaximized((prev) => !prev)}
-                  aria-label={isMaximized ? "Restore chat size" : "Maximize chat"}
+                  aria-label={
+                    isMaximized ? "Restore chat size" : "Maximize chat"
+                  }
                   title={isMaximized ? "Restore" : "Maximize"}
                   className="hidden cursor-pointer rounded-md p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white sm:inline-flex"
                 >
@@ -751,7 +796,8 @@ export default function LeadAssistant({
                           : "rounded-bl-sm border border-slate-200 bg-white text-slate-800 shadow-xs"
                       }`}
                     >
-                      {msg.content || (isSending && msg.role === "assistant" ? "..." : "")}
+                      {msg.content ||
+                        (isSending && msg.role === "assistant" ? "..." : "")}
                       {msg.confirmations?.map((conf) => (
                         <ConfirmationCard
                           key={conf.action_id}

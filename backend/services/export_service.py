@@ -36,16 +36,15 @@ def export_leads_csv_to_s3(
 
     if settings.aws_access_key_id and settings.aws_secret_access_key:
         aws_credentials = {
-        "aws_access_key_id": settings.aws_access_key_id,
-        "aws_secret_access_key": settings.aws_secret_access_key,
-    }
+            "aws_access_key_id": settings.aws_access_key_id,
+            "aws_secret_access_key": settings.aws_secret_access_key,
+        }
 
     s3 = boto3.client(
         "s3",
         region_name=region,
         **aws_credentials,
-)
-
+    )
 
     # Use the authenticated user's Supabase client so RLS applies.
     leads = exportable_leads(
@@ -56,9 +55,14 @@ def export_leads_csv_to_s3(
     )
 
     fields = [
-        "company_name", "domain", "website_url",
-        "emails", "phones", "completeness_score",
-        "status", "created_at",
+        "company_name",
+        "domain",
+        "website_url",
+        "emails",
+        "phones",
+        "completeness_score",
+        "status",
+        "created_at",
     ]
 
     output = io.StringIO()
@@ -105,4 +109,3 @@ def export_leads_csv_to_s3(
         "expires_in_seconds": 300,
         "rows_exported": len(leads),
     }
-

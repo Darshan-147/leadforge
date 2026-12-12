@@ -54,18 +54,40 @@ def validate_email_domain(domain: str) -> dict[str, Any]:
     """Perform a DNS MX lookup for the given domain."""
     clean_domain = (domain or "").strip().lower().rstrip(".")
     if not clean_domain:
-        return {"status": "not_checked", "reason": "No domain was available for DNS validation.", "records": []}
+        return {
+            "status": "not_checked",
+            "reason": "No domain was available for DNS validation.",
+            "records": [],
+        }
 
     try:
         records = dns.resolver.resolve(clean_domain, "MX", lifetime=2.0)
-        mx_records = sorted((r.preference, str(r.exchange).rstrip(".")) for r in records)
+        mx_records = sorted(
+            (r.preference, str(r.exchange).rstrip(".")) for r in records
+        )
         if not mx_records:
-            return {"status": "no_mx_record", "reason": "No MX record was found for this domain.", "records": []}
-        return {"status": "found", "reason": "MX records were found for this domain.", "records": mx_records}
+            return {
+                "status": "no_mx_record",
+                "reason": "No MX record was found for this domain.",
+                "records": [],
+            }
+        return {
+            "status": "found",
+            "reason": "MX records were found for this domain.",
+            "records": mx_records,
+        }
     except dns.resolver.NXDOMAIN:
-        return {"status": "domain_not_found", "reason": "The domain does not exist in DNS.", "records": []}
+        return {
+            "status": "domain_not_found",
+            "reason": "The domain does not exist in DNS.",
+            "records": [],
+        }
     except dns.exception.DNSException:
-        return {"status": "lookup_error", "reason": "DNS lookup failed or timed out.", "records": []}
+        return {
+            "status": "lookup_error",
+            "reason": "DNS lookup failed or timed out.",
+            "records": [],
+        }
 
 
 def normalize_email_address(value: str | None) -> str | None:
@@ -99,7 +121,16 @@ def get_hunter_payload_status(raw_status: str | None) -> str:
         return "webmail"
     if status in {"pending", "processing", "in_progress"}:
         return "pending"
-    if status in {"unknown", "unverified", "error", "failed", "unrecognized", "undetermined", "not_available", "blocked"}:
+    if status in {
+        "unknown",
+        "unverified",
+        "error",
+        "failed",
+        "unrecognized",
+        "undetermined",
+        "not_available",
+        "blocked",
+    }:
         return "unknown"
     mapping = {
         "not_checked": "not_checked",
@@ -140,7 +171,9 @@ async def verify_email_with_hunter(db: Client, email: str) -> dict[str, Any]:
             "email": normalized,
             "status": cached_status,
             "reason": f"Cached Hunter verification result used for {normalized}.",
-            "domain": normalized.rsplit("@", 1)[1].lower() if "@" in normalized else None,
+            "domain": (
+                normalized.rsplit("@", 1)[1].lower() if "@" in normalized else None
+            ),
             "normalized_email": normalized,
             "score": cached.get("score"),
             "details": cached.get("details") or {},
@@ -151,13 +184,17 @@ async def verify_email_with_hunter(db: Client, email: str) -> dict[str, Any]:
             "email": normalized,
             "status": "not_configured",
             "reason": "Hunter verification is not configured.",
-            "domain": normalized.rsplit("@", 1)[1].lower() if "@" in normalized else None,
+            "domain": (
+                normalized.rsplit("@", 1)[1].lower() if "@" in normalized else None
+            ),
             "normalized_email": normalized,
         }
 
     url = f"{settings.hunter_api_base_url.rstrip('/')}/email-verifier?email={quote(normalized)}&api_key={quote(settings.hunter_api_key)}"
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(settings.hunter_timeout_seconds)) as client:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(settings.hunter_timeout_seconds)
+        ) as client:
             response = await client.get(url)
             status_code = response.status_code
             payload = response.json() if getattr(response, "content", b"") else {}
@@ -166,7 +203,9 @@ async def verify_email_with_hunter(db: Client, email: str) -> dict[str, Any]:
             "email": normalized,
             "status": "verification_unavailable",
             "reason": "Hunter verification is unavailable right now.",
-            "domain": normalized.rsplit("@", 1)[1].lower() if "@" in normalized else None,
+            "domain": (
+                normalized.rsplit("@", 1)[1].lower() if "@" in normalized else None
+            ),
             "normalized_email": normalized,
         }
 
@@ -175,7 +214,9 @@ async def verify_email_with_hunter(db: Client, email: str) -> dict[str, Any]:
             "email": normalized,
             "status": "credentials_invalid",
             "reason": "Hunter API key is invalid or unauthorized.",
-            "domain": normalized.rsplit("@", 1)[1].lower() if "@" in normalized else None,
+            "domain": (
+                normalized.rsplit("@", 1)[1].lower() if "@" in normalized else None
+            ),
             "normalized_email": normalized,
         }
 
@@ -184,7 +225,9 @@ async def verify_email_with_hunter(db: Client, email: str) -> dict[str, Any]:
             "email": normalized,
             "status": "rate_limited",
             "reason": "Hunter rate limit was reached; remaining verification checks are not guaranteed.",
-            "domain": normalized.rsplit("@", 1)[1].lower() if "@" in normalized else None,
+            "domain": (
+                normalized.rsplit("@", 1)[1].lower() if "@" in normalized else None
+            ),
             "normalized_email": normalized,
         }
 
@@ -193,12 +236,16 @@ async def verify_email_with_hunter(db: Client, email: str) -> dict[str, Any]:
             "email": normalized,
             "status": "pending",
             "reason": "Hunter is still processing this verification.",
-            "domain": normalized.rsplit("@", 1)[1].lower() if "@" in normalized else None,
+            "domain": (
+                normalized.rsplit("@", 1)[1].lower() if "@" in normalized else None
+            ),
             "normalized_email": normalized,
         }
 
     data = payload.get("data", {}) if isinstance(payload, dict) else {}
-    result_status = get_hunter_payload_status((data.get("status") or data.get("result") or "unknown"))
+    result_status = get_hunter_payload_status(
+        (data.get("status") or data.get("result") or "unknown")
+    )
     score = data.get("score")
     details = {
         "raw": payload,
@@ -243,35 +290,40 @@ def validate_lead_emails(emails: list[str]) -> list[dict[str, Any]]:
         parsed = validate_email_syntax(email)
         normalized = parsed.get("normalized_email")
         if not normalized:
-            results.append({
-                "email": email,
-                "status": "not_checked",
-                "reason": parsed.get("reason", "Email syntax is invalid."),
-                "domain": parsed.get("domain"),
-                "normalized_email": None,
-            })
+            results.append(
+                {
+                    "email": email,
+                    "status": "not_checked",
+                    "reason": parsed.get("reason", "Email syntax is invalid."),
+                    "domain": parsed.get("domain"),
+                    "normalized_email": None,
+                }
+            )
             continue
 
         domain = (normalized.rsplit("@", 1)[1] or "").lower().rstrip(".")
         if domain in seen_domains:
-            results.append({
-                "email": normalized,
-                "status": "not_checked",
-                "reason": "Duplicate domain lookup skipped in this validation pass.",
-                "domain": domain,
-                "normalized_email": normalized,
-            })
+            results.append(
+                {
+                    "email": normalized,
+                    "status": "not_checked",
+                    "reason": "Duplicate domain lookup skipped in this validation pass.",
+                    "domain": domain,
+                    "normalized_email": normalized,
+                }
+            )
             continue
         seen_domains.add(domain)
 
         lookup = validate_email_domain(domain)
-        results.append({
-            "email": normalized,
-            "status": lookup["status"],
-            "reason": lookup["reason"],
-            "domain": domain,
-            "normalized_email": normalized,
-            "records": lookup.get("records", []),
-        })
+        results.append(
+            {
+                "email": normalized,
+                "status": lookup["status"],
+                "reason": lookup["reason"],
+                "domain": domain,
+                "normalized_email": normalized,
+                "records": lookup.get("records", []),
+            }
+        )
     return results
-

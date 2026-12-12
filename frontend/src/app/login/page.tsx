@@ -1,4 +1,3 @@
-
 "use client";
 
 import Link from "next/link";
@@ -7,6 +6,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AuthShell } from "@/components/auth-shell";
+import { SocialAuthButtons } from "@/components/social-auth-buttons";
 import { isSessionExpired } from "@/lib/auth-session";
 import { createClient } from "@/lib/supabase/client";
 
@@ -20,22 +20,25 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (
-      typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("reason") ===
-        "session_expired"
-    ) {
-      setError("Your 24-hour session has expired. Please sign in again.");
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("reason") === "session_expired") {
+        setError("Your 24-hour session has expired. Please sign in again.");
+      } else if (params.get("error")) {
+        setError("Google sign-in failed or was cancelled. Please try again.");
+      }
     }
 
-    void createClient().auth.getUser().then(async ({ data }) => {
-      if (!data.user) return;
-      if (isSessionExpired(data.user.last_sign_in_at)) {
-        await createClient().auth.signOut();
-        return;
-      }
-      router.replace("/dashboard");
-    });
+    void createClient()
+      .auth.getUser()
+      .then(async ({ data }) => {
+        if (!data.user) return;
+        if (isSessionExpired(data.user.last_sign_in_at)) {
+          await createClient().auth.signOut();
+          return;
+        }
+        router.replace("/dashboard");
+      });
   }, [router]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -69,6 +72,16 @@ export default function LoginPage() {
       title="Welcome back"
       subtitle="Sign in to your private LeadForge workspace."
     >
+      <SocialAuthButtons />
+
+      <div className="my-5 flex items-center gap-3">
+        <div className="h-px flex-1 bg-slate-200" />
+        <span className="text-xs font-medium uppercase tracking-wide text-slate-400">
+          or
+        </span>
+        <div className="h-px flex-1 bg-slate-200" />
+      </div>
+
       <form onSubmit={submit} className="space-y-4">
         <Input
           type="email"
@@ -108,21 +121,14 @@ export default function LoginPage() {
           </p>
         )}
 
-        <Button
-          type="submit"
-          className="w-full"
-          disabled={loading}
-        >
+        <Button type="submit" className="w-full" disabled={loading}>
           {loading ? "Signing in..." : "Sign in"}
         </Button>
       </form>
 
       <p className="mt-5 text-sm text-slate-600">
         New here?{" "}
-        <Link
-          className="font-semibold text-indigo-700"
-          href="/signup"
-        >
+        <Link className="font-semibold text-indigo-700" href="/signup">
           Create an account
         </Link>
       </p>

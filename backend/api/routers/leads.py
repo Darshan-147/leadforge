@@ -12,7 +12,6 @@ from repositories.lead_repository import (
     update_lead_status,
 )
 
-
 router = APIRouter(tags=["leads"])
 
 

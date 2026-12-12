@@ -11,7 +11,6 @@ from repositories.lead_repository import (
 )
 from services.lead_validation import build_lead_validation
 
-
 router = APIRouter(tags=["validation"])
 
 

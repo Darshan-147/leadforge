@@ -1,4 +1,3 @@
-
 "use client";
 
 import Link from "next/link";
@@ -7,6 +6,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AuthShell } from "@/components/auth-shell";
+import { SocialAuthButtons } from "@/components/social-auth-buttons";
 import { isSessionExpired } from "@/lib/auth-session";
 import { createClient } from "@/lib/supabase/client";
 
@@ -21,14 +21,16 @@ export default function SignupPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    void createClient().auth.getUser().then(async ({ data }) => {
-      if (!data.user) return;
-      if (isSessionExpired(data.user.last_sign_in_at)) {
-        await createClient().auth.signOut();
-        return;
-      }
-      router.replace("/dashboard");
-    });
+    void createClient()
+      .auth.getUser()
+      .then(async ({ data }) => {
+        if (!data.user) return;
+        if (isSessionExpired(data.user.last_sign_in_at)) {
+          await createClient().auth.signOut();
+          return;
+        }
+        router.replace("/dashboard");
+      });
   }, [router]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -52,33 +54,29 @@ export default function SignupPage() {
     setLoading(true);
 
     try {
-      const validationResponse = await fetch(
-        "/api/validate-email-domain",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: normalizedEmail }),
-        }
-      );
+      const validationResponse = await fetch("/api/validate-email-domain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: normalizedEmail }),
+      });
 
       const validation = await validationResponse.json();
 
       if (!validationResponse.ok || !validation.valid) {
         setError(
           validation.message ??
-            "Please use an email address with a valid domain."
+            "Please use an email address with a valid domain.",
         );
         return;
       }
 
-      const { data, error: signUpError } =
-        await createClient().auth.signUp({
-          email: normalizedEmail,
-          password,
-          options: {
-            emailRedirectTo: `${window.location.origin}/dashboard`,
-          },
-        });
+      const { data, error: signUpError } = await createClient().auth.signUp({
+        email: normalizedEmail,
+        password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/dashboard`,
+        },
+      });
 
       if (signUpError) {
         setError(signUpError.message);
@@ -92,7 +90,7 @@ export default function SignupPage() {
       }
 
       setMessage(
-        "Your account was created. If email confirmation is required, check your inbox before signing in."
+        "Your account was created. If email confirmation is required, check your inbox before signing in.",
       );
     } catch {
       setError("Unable to validate your email right now. Please try again.");
@@ -106,6 +104,16 @@ export default function SignupPage() {
       title="Create your workspace"
       subtitle="Your leads stay private to your account."
     >
+      <SocialAuthButtons />
+
+      <div className="my-5 flex items-center gap-3">
+        <div className="h-px flex-1 bg-slate-200" />
+        <span className="text-xs font-medium uppercase tracking-wide text-slate-400">
+          or
+        </span>
+        <div className="h-px flex-1 bg-slate-200" />
+      </div>
+
       <form onSubmit={submit} className="space-y-4">
         <Input
           type="email"
@@ -151,21 +159,14 @@ export default function SignupPage() {
           </p>
         )}
 
-        <Button
-          type="submit"
-          className="w-full"
-          disabled={loading}
-        >
+        <Button type="submit" className="w-full" disabled={loading}>
           {loading ? "Validating email..." : "Create account"}
         </Button>
       </form>
 
       <p className="mt-5 text-sm text-slate-600">
         Already registered?{" "}
-        <Link
-          className="font-semibold text-indigo-700"
-          href="/login"
-        >
+        <Link className="font-semibold text-indigo-700" href="/login">
           Sign in
         </Link>
       </p>

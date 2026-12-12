@@ -19,7 +19,9 @@ class SessionExpirationHelperTests(unittest.TestCase):
         now = datetime(2026, 12, 12, 12, 0, 0, tzinfo=timezone.utc)
         recent = now - timedelta(hours=23, minutes=59)
         self.assertFalse(is_session_expired(recent, now=now))
-        self.assertFalse(is_session_expired(recent.isoformat().replace("+00:00", "Z"), now=now))
+        self.assertFalse(
+            is_session_expired(recent.isoformat().replace("+00:00", "Z"), now=now)
+        )
 
     def test_rejects_sign_in_at_or_beyond_24_hours(self):
         now = datetime(2026, 12, 12, 12, 0, 0, tzinfo=timezone.utc)

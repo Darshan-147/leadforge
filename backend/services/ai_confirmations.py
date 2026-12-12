@@ -75,7 +75,9 @@ def create_pending_confirmation(
 ) -> PendingConfirmation:
     """Create and store a new user-bound pending confirmation."""
     now = datetime.now(timezone.utc)
-    ttl = ttl_seconds if ttl_seconds is not None else settings.ai_confirmation_ttl_seconds
+    ttl = (
+        ttl_seconds if ttl_seconds is not None else settings.ai_confirmation_ttl_seconds
+    )
     confirmation = PendingConfirmation(
         action_id=str(uuid4()),
         user_id=user_id,

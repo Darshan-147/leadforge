@@ -42,11 +42,7 @@ def require_owned_lead(
 def existing_lead_status(db: Client, domain: str) -> str | None:
     """Read a user's existing pipeline status before a domain upsert."""
     result = (
-        db.table("leads")
-        .select("id,status")
-        .eq("domain", domain)
-        .limit(1)
-        .execute()
+        db.table("leads").select("id,status").eq("domain", domain).limit(1).execute()
     )
     rows = result.data or []
     return rows[0].get("status") if rows else None
@@ -54,10 +50,14 @@ def existing_lead_status(db: Client, domain: str) -> str | None:
 
 def upsert_lead(db: Client, lead: dict[str, Any]) -> dict[str, Any]:
     """Upsert a lead using the existing per-user domain conflict key."""
-    result = db.table("leads").upsert(
-        lead,
-        on_conflict="user_id,domain",
-    ).execute()
+    result = (
+        db.table("leads")
+        .upsert(
+            lead,
+            on_conflict="user_id,domain",
+        )
+        .execute()
+    )
     saved = result.data[0] if result.data else lead
     return with_legacy_completeness_aliases(saved)
 
@@ -113,10 +113,7 @@ def list_leads(
 def update_lead_status(db: Client, lead_id: str, lead_status: str) -> dict[str, Any]:
     """Update a lead status through the caller's RLS-scoped client."""
     result = (
-        db.table("leads")
-        .update({"status": lead_status})
-        .eq("id", lead_id)
-        .execute()
+        db.table("leads").update({"status": lead_status}).eq("id", lead_id).execute()
     )
     if not result.data:
         raise HTTPException(status_code=404, detail="Lead not found.")
@@ -129,12 +126,7 @@ def update_lead_fields(
     fields: dict[str, Any],
 ) -> dict[str, Any]:
     """Update allowed lead fields through the caller's RLS-scoped client."""
-    result = (
-        db.table("leads")
-        .update(fields)
-        .eq("id", lead_id)
-        .execute()
-    )
+    result = db.table("leads").update(fields).eq("id", lead_id).execute()
     if not result.data:
         raise HTTPException(status_code=404, detail="Lead not found.")
     return with_legacy_completeness_aliases(result.data[0])

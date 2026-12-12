@@ -225,25 +225,35 @@ def tool_analyze_lead_quality(
 
     if not lead.get("company_name"):
         missing_fields.append("company_name")
-        suggestions.append("Add a verified company name (+20 completeness points when from a trusted source).")
+        suggestions.append(
+            "Add a verified company name (+20 completeness points when from a trusted source)."
+        )
     if not lead.get("description"):
         missing_fields.append("description")
         suggestions.append("Add a short company description (+15 completeness points).")
     if not lead.get("emails"):
         missing_fields.append("emails")
-        suggestions.append("Add a business email address (+25 completeness points) or re-scan the website.")
+        suggestions.append(
+            "Add a business email address (+25 completeness points) or re-scan the website."
+        )
     if not lead.get("phones"):
         missing_fields.append("phones")
         suggestions.append("Add a phone number (+15 completeness points).")
     if not lead.get("social_links"):
         missing_fields.append("social_links")
-        suggestions.append("Scan the website to capture LinkedIn/social links (+10 completeness points).")
+        suggestions.append(
+            "Scan the website to capture LinkedIn/social links (+10 completeness points)."
+        )
 
     validation_status = lead.get("validation_status") or "not_verified"
     if validation_status in {"not_verified", "partially_verified"}:
-        suggestions.append("Run lead validation on the dashboard to check website reachability and email MX/Hunter status.")
+        suggestions.append(
+            "Run lead validation on the dashboard to check website reachability and email MX/Hunter status."
+        )
     elif validation_status == "needs_attention":
-        suggestions.append("Review the validation remarks—website reachability, DNS MX, or email verification reported an issue.")
+        suggestions.append(
+            "Review the validation remarks—website reachability, DNS MX, or email verification reported an issue."
+        )
 
     return {
         "lead": summarize_lead(lead),
@@ -315,7 +325,11 @@ def tool_prepare_create_lead(
     }
 
     preview = {
-        "action": "Create Lead" if not existing_status else "Update Existing Lead (Duplicate Domain)",
+        "action": (
+            "Create Lead"
+            if not existing_status
+            else "Update Existing Lead (Duplicate Domain)"
+        ),
         "duplicate_detected": bool(existing_status),
         "existing_status": existing_status,
         "lead": {
@@ -367,7 +381,13 @@ def tool_prepare_update_lead(
         new_name = args.company_name.strip() or None
         if new_name != current.get("company_name"):
             updates["company_name"] = new_name
-            changes.append({"field": "company_name", "from": current.get("company_name"), "to": new_name})
+            changes.append(
+                {
+                    "field": "company_name",
+                    "from": current.get("company_name"),
+                    "to": new_name,
+                }
+            )
 
     if args.website_url is not None:
         safe_url = normalized_url(args.website_url)
@@ -375,29 +395,55 @@ def tool_prepare_update_lead(
         if safe_url != current.get("website_url"):
             updates["website_url"] = safe_url
             updates["domain"] = new_domain
-            changes.append({"field": "website_url", "from": current.get("website_url"), "to": safe_url})
+            changes.append(
+                {
+                    "field": "website_url",
+                    "from": current.get("website_url"),
+                    "to": safe_url,
+                }
+            )
 
     if args.description is not None:
         new_desc = args.description.strip() or None
         if new_desc != current.get("description"):
             updates["description"] = new_desc
-            changes.append({"field": "description", "from": current.get("description"), "to": new_desc})
+            changes.append(
+                {
+                    "field": "description",
+                    "from": current.get("description"),
+                    "to": new_desc,
+                }
+            )
 
     if args.emails is not None:
         new_emails = _validate_and_normalize_emails(args.emails)
         if new_emails != list(current.get("emails") or []):
             updates["emails"] = new_emails
-            changes.append({"field": "emails", "from": current.get("emails") or [], "to": new_emails})
+            changes.append(
+                {
+                    "field": "emails",
+                    "from": current.get("emails") or [],
+                    "to": new_emails,
+                }
+            )
 
     if args.phones is not None:
         new_phones = _normalize_phones(args.phones)
         if new_phones != list(current.get("phones") or []):
             updates["phones"] = new_phones
-            changes.append({"field": "phones", "from": current.get("phones") or [], "to": new_phones})
+            changes.append(
+                {
+                    "field": "phones",
+                    "from": current.get("phones") or [],
+                    "to": new_phones,
+                }
+            )
 
     if args.status is not None and args.status != current.get("status"):
         updates["status"] = args.status
-        changes.append({"field": "status", "from": current.get("status"), "to": args.status})
+        changes.append(
+            {"field": "status", "from": current.get("status"), "to": args.status}
+        )
 
     if not changes:
         return (
@@ -435,9 +481,16 @@ def tool_prepare_update_lead(
     confirmation = create_pending_confirmation(
         user_id=user.id,
         operation="update_lead",
-        payload={"lead_id": args.lead_id, "updates": updates, "changed_fields": [c["field"] for c in changes]},
+        payload={
+            "lead_id": args.lead_id,
+            "updates": updates,
+            "changed_fields": [c["field"] for c in changes],
+        },
         preview=preview,
-        expected_state={"lead_id": args.lead_id, "updated_at": current.get("updated_at")},
+        expected_state={
+            "lead_id": args.lead_id,
+            "updated_at": current.get("updated_at"),
+        },
     )
     return (
         {
@@ -521,7 +574,9 @@ def tool_prepare_bulk_delete_leads(
             limit=200,
             validation_status=args.validation_status,
         )
-        leads = [lead for lead in broader if _matches_search_term(lead, args.search)][: args.max_count]
+        leads = [lead for lead in broader if _matches_search_term(lead, args.search)][
+            : args.max_count
+        ]
 
     if not leads:
         return (
@@ -560,7 +615,9 @@ def tool_prepare_bulk_delete_leads(
         payload={"lead_ids": [r["id"] for r in records], "filters": preview["filters"]},
         preview=preview,
         expected_state={
-            "records": {r["id"]: lead.get("updated_at") for r, lead in zip(records, leads)},
+            "records": {
+                r["id"]: lead.get("updated_at") for r, lead in zip(records, leads)
+            },
         },
     )
     return (
@@ -604,7 +661,9 @@ def dispatch_tool_call(
             parsed = PrepareBulkDeleteLeadsInput.model_validate(raw_args)
             return tool_prepare_bulk_delete_leads(parsed, user)
     except ValidationError as exc:
-        return {"error": f"Invalid tool arguments: {exc.errors()[0].get('msg', 'validation failed')}"}, None
+        return {
+            "error": f"Invalid tool arguments: {exc.errors()[0].get('msg', 'validation failed')}"
+        }, None
     except ValueError as exc:
         return {"error": str(exc)}, None
     except HTTPException as exc:
@@ -672,7 +731,10 @@ def execute_confirmed_action(
                 operation="update_lead",
                 payload=pending.payload,
                 preview=pending.preview,
-                expected_state={"lead_id": lead_id, "updated_at": current.get("updated_at")},
+                expected_state={
+                    "lead_id": lead_id,
+                    "updated_at": current.get("updated_at"),
+                },
             )
             return {
                 "status": "preview_updated",
@@ -707,7 +769,10 @@ def execute_confirmed_action(
                 operation="delete_lead",
                 payload=pending.payload,
                 preview=pending.preview,
-                expected_state={"lead_id": lead_id, "updated_at": current.get("updated_at")},
+                expected_state={
+                    "lead_id": lead_id,
+                    "updated_at": current.get("updated_at"),
+                },
             )
             return {
                 "status": "preview_updated",

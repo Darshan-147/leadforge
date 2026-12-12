@@ -22,7 +22,6 @@ from services.lead_scoring import score_completeness
 from services.lead_validation import build_lead_validation
 from utils.url_utils import domain_of, normalized_url
 
-
 GENERIC_COMPANY_NAMES = {
     "404",
     "attention required cloudflare",
@@ -47,7 +46,11 @@ def clean_company_name(value: str | None, from_title: bool = False) -> str | Non
         return None
 
     normalized = re.sub(r"\s+", " ", value).strip()
-    candidates = re.split(r"\s*(?:\||—|–)\s*|\s+-\s+", normalized) if from_title else [normalized]
+    candidates = (
+        re.split(r"\s*(?:\||—|–)\s*|\s+-\s+", normalized)
+        if from_title
+        else [normalized]
+    )
     for candidate in candidates:
         candidate = re.sub(r"(?i)^welcome\s+to\s+", "", candidate).strip()
         company_name_key = re.sub(r"[^a-z0-9]+", " ", candidate.casefold()).strip()
@@ -98,7 +101,9 @@ def iter_jsonld_objects(value: Any):
 
 def organization_schema_name(soup: BeautifulSoup) -> str | None:
     """Extract an organization name from JSON-LD structured data."""
-    for script in soup.find_all("script", attrs={"type": re.compile(r"application/ld\+json", re.I)}):
+    for script in soup.find_all(
+        "script", attrs={"type": re.compile(r"application/ld\+json", re.I)}
+    ):
         try:
             structured_data = json.loads(script.string or script.get_text())
         except json.JSONDecodeError:
@@ -114,7 +119,10 @@ def organization_schema_name(soup: BeautifulSoup) -> str | None:
             is_organization = any(
                 isinstance(node_type, str)
                 and (
-                    node_type.rsplit("/", 1)[-1].rsplit("#", 1)[-1].casefold().endswith("organization")
+                    node_type.rsplit("/", 1)[-1]
+                    .rsplit("#", 1)[-1]
+                    .casefold()
+                    .endswith("organization")
                     or node_type.rsplit("/", 1)[-1].rsplit("#", 1)[-1].casefold()
                     in {"corporation", "localbusiness"}
                 )
@@ -156,10 +164,15 @@ def extract_page(url: str, html: str) -> dict[str, Any]:
             description = og["content"].strip()[:1500]
 
     text = soup.get_text(" ", strip=True)
-    emails = set(re.findall(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", html + " " + text))
-    emails = {e.lower().strip(".,;:") for e in emails if not e.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".svg"))}
+    emails = set(
+        re.findall(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", html + " " + text)
+    )
+    emails = {
+        e.lower().strip(".,;:")
+        for e in emails
+        if not e.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".svg"))
+    }
 
-    
     phones = set()
 
     # Exclude common year ranges and dates before phone extraction.
@@ -175,9 +188,7 @@ def extract_page(url: str, html: str) -> dict[str, Any]:
     phone_source_text = date_or_year_range_pattern.sub(" ", text)
 
     # Extract likely phone numbers from the remaining text.
-    phone_candidate_pattern = re.compile(
-        r"(?<!\w)\+?\d[\d\s()./–—-]{7,}\d(?!\w)"
-    )
+    phone_candidate_pattern = re.compile(r"(?<!\w)\+?\d[\d\s()./–—-]{7,}\d(?!\w)")
 
     for match in phone_candidate_pattern.finditer(phone_source_text):
         candidate = match.group().strip()
@@ -186,8 +197,7 @@ def extract_page(url: str, html: str) -> dict[str, Any]:
         # Require 10+ digits unless a shorter number has nearby
         # phone-related context, such as "Phone" or "Contact".
         context = phone_source_text[
-            max(0, match.start() - 40):
-            min(len(phone_source_text), match.end() + 40)
+            max(0, match.start() - 40) : min(len(phone_source_text), match.end() + 40)
         ]
 
         has_phone_label = bool(
@@ -198,12 +208,8 @@ def extract_page(url: str, html: str) -> dict[str, Any]:
             )
         )
 
-        if 10 <= len(digits) <= 15 or (
-            8 <= len(digits) <= 9 and has_phone_label
-        ):
-            phones.add(
-                re.sub(r"\s+", " ", candidate).strip()[:40]
-            )
+        if 10 <= len(digits) <= 15 or (8 <= len(digits) <= 9 and has_phone_label):
+            phones.add(re.sub(r"\s+", " ", candidate).strip()[:40])
 
     # Prefer explicitly marked telephone links when available.
     for anchor in soup.find_all("a", href=True):
@@ -220,10 +226,7 @@ def extract_page(url: str, html: str) -> dict[str, Any]:
         digits = re.sub(r"\D", "", candidate)
 
         if 8 <= len(digits) <= 15:
-            phones.add(
-                re.sub(r"\s+", " ", candidate).strip()[:40]
-            )
-
+            phones.add(re.sub(r"\s+", " ", candidate).strip()[:40])
 
     socials: dict[str, set[str]] = defaultdict(set)
     links = []
@@ -233,15 +236,43 @@ def extract_page(url: str, html: str) -> dict[str, Any]:
         if parsed.scheme not in ("http", "https"):
             continue
         host = (parsed.hostname or "").lower()
-        if any(s in host for s in ("linkedin.com", "facebook.com", "instagram.com", "x.com", "twitter.com", "youtube.com")):
-            platform = next((s for s in ("linkedin", "facebook", "instagram", "youtube", "twitter", "x") if s in host), "other")
+        if any(
+            s in host
+            for s in (
+                "linkedin.com",
+                "facebook.com",
+                "instagram.com",
+                "x.com",
+                "twitter.com",
+                "youtube.com",
+            )
+        ):
+            platform = next(
+                (
+                    s
+                    for s in (
+                        "linkedin",
+                        "facebook",
+                        "instagram",
+                        "youtube",
+                        "twitter",
+                        "x",
+                    )
+                    if s in host
+                ),
+                "other",
+            )
             socials[platform].add(href.split("?")[0])
         elif domain_of(href) == domain_of(url):
             path = parsed.path.lower()
             if any(k in path for k in ("about", "contact", "team", "company")):
                 links.append(href.split("#")[0])
     canonical = soup.find("link", rel="canonical")
-    canonical_url = urljoin(url, canonical.get("href")) if canonical and canonical.get("href") else url
+    canonical_url = (
+        urljoin(url, canonical.get("href"))
+        if canonical and canonical.get("href")
+        else url
+    )
     return {
         "title": title[:300] if title else None,
         "company_name": company_name,
@@ -269,11 +300,16 @@ async def fetch_html(client: httpx.AsyncClient, url: str) -> tuple[str, str] | N
             normalized_url(redirect_url)
             response = await client.get(redirect_url, follow_redirects=False)
             safe_url = redirect_url
-        if response.status_code in (403, 503) and is_access_challenge_page(response.text):
+        if response.status_code in (403, 503) and is_access_challenge_page(
+            response.text
+        ):
             return safe_url, response.text
         response.raise_for_status()
         content_type = response.headers.get("content-type", "").lower()
-        if "text/html" not in content_type and "application/xhtml+xml" not in content_type:
+        if (
+            "text/html" not in content_type
+            and "application/xhtml+xml" not in content_type
+        ):
             return None
         if len(response.content) > 2_000_000:
             return None
@@ -336,11 +372,9 @@ async def scan_and_save_lead(
                 }
                 current_source = aggregate["company_name_source"]
                 candidate_source = data["company_name_source"]
-                if (
-                    not aggregate["company_name"]
-                    or source_priority.get(candidate_source, 3)
-                    < source_priority.get(current_source, 3)
-                ):
+                if not aggregate["company_name"] or source_priority.get(
+                    candidate_source, 3
+                ) < source_priority.get(current_source, 3):
                     aggregate["company_name"] = data["company_name"]
                     aggregate["company_name_source"] = candidate_source
             if not aggregate["description"] and data["description"]:
@@ -415,7 +449,7 @@ async def scan_and_save_lead(
         hunter_limit = 1
     hunter_results = [
         await verify_email_with_hunter(cache_db, email)
-        for email in unique_emails[:max(1, hunter_limit)]
+        for email in unique_emails[: max(1, hunter_limit)]
     ]
     validation_data = await build_lead_validation(
         start_url,
@@ -447,4 +481,3 @@ async def scan_and_save_lead(
         "hunter_verification": hunter_results,
         "message": "Lead saved or updated successfully.",
     }
-
