@@ -20,6 +20,13 @@ class Settings(BaseSettings):
     aws_region: str = "ap-south-1"
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
+    gemini_api_key: str = ""
+    gemini_model: str = ""
+    gemini_thinking_level: str = ""
+    ai_request_timeout_seconds: float = 30.0
+    ai_max_tool_calls: int = 5
+    ai_max_history_messages: int = 20
+    ai_confirmation_ttl_seconds: int = 300
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[1] / ".env",
         extra="ignore",

@@ -38,6 +38,7 @@ import { getRemainingSessionMs, isSessionExpired } from "@/lib/auth-session";
 import { createClient } from "@/lib/supabase/client";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
+import LeadAssistant from "@/components/lead-assistant";
 
 const API = (
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000"
@@ -1293,6 +1294,12 @@ export default function Home() {
           Verify information before outreach.
         </p>
       </div>
+      <LeadAssistant
+        onLeadsMutated={load}
+        onSessionExpired={() => {
+          void signOutAndRedirectToLogin().catch(() => {});
+        }}
+      />
     </main>
   );
 }
