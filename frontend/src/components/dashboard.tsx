@@ -20,6 +20,7 @@ import {
   Youtube,
   Twitter,
   ChevronDown,
+  Trash2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -33,6 +34,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { getRemainingSessionMs, isSessionExpired } from "@/lib/auth-session";
 import { createClient } from "@/lib/supabase/client";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
@@ -41,17 +43,29 @@ const API = (
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000"
 ).replace(/\/$/, "");
 
+async function signOutAndRedirectToLogin(): Promise<never> {
+  await createClient().auth.signOut().catch(() => {});
+  window.location.assign("/login?reason=session_expired");
+  throw new Error("Your session has expired. Please sign in again.");
+}
+
 async function authenticatedFetch(input: string, init?: RequestInit) {
   const {
     data: { session },
   } = await createClient().auth.getSession();
-  if (!session?.access_token) {
-    window.location.assign("/login");
-    throw new Error("Your session has expired. Please sign in again.");
+  if (
+    !session?.access_token ||
+    isSessionExpired(session.user?.last_sign_in_at)
+  ) {
+    return signOutAndRedirectToLogin();
   }
   const headers = new Headers(init?.headers);
   headers.set("Authorization", `Bearer ${session.access_token}`);
-  return fetch(input, { ...init, headers });
+  const response = await fetch(input, { ...init, headers });
+  if (response.status === 401) {
+    return signOutAndRedirectToLogin();
+  }
+  return response;
 }
 
 export function formatApiErrorDetail(detail: unknown): string | null {
@@ -102,7 +116,12 @@ type Lead = {
   lead_score?: number;
   score_reasons?: string[];
   status: string;
-  validation_status?: "verified" | "partially_verified" | "needs_attention" | "not_verified" | null;
+  validation_status?:
+    | "verified"
+    | "partially_verified"
+    | "needs_attention"
+    | "not_verified"
+    | null;
   validation_summary?: string | null;
   validation_last_run_at?: string | null;
   validation_details?: { remarks?: string[] } | null;
@@ -130,21 +149,103 @@ function scoreColor(score: number) {
 }
 
 function ScoreBreakdown({ reasons }: { reasons?: string[] | null }) {
-  const visibleReasons = reasons?.slice(0, 2) ?? [];
-  const remainingReasons = reasons?.slice(2) ?? [];
+  const [expanded, setExpanded] = useState(false);
+  const allReasons = reasons ?? [];
+  const visibleReasons = expanded ? allReasons : allReasons.slice(0, 2);
+  const remainingReasons = allReasons.slice(2);
 
-  if (!visibleReasons.length) return null;
+  if (!allReasons.length) return null;
 
   return (
     <div className="mt-2 max-w-40 text-[11px] leading-4 text-slate-500">
       {visibleReasons.join(" · ")}
       {remainingReasons.length > 0 && (
-        <span
-          className="ml-1 cursor-help font-semibold text-slate-600"
-          title={reasons?.join("\n")}
+        <button
+          type="button"
+          onClick={() => setExpanded((current) => !current)}
+          aria-expanded={expanded}
+          title={allReasons.join("\n")}
+          className="ml-1 cursor-pointer font-semibold text-slate-700 underline underline-offset-2 hover:text-indigo-700"
         >
-          +{remainingReasons.length}
-        </span>
+          {expanded ? "Show less" : `+${remainingReasons.length}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ExpandableContactList({
+  items,
+  breakAll = false,
+}: {
+  items: string[];
+  breakAll?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const visibleItems = expanded ? items : items.slice(0, 2);
+  const remainingItems = items.slice(2);
+
+  return (
+    <span className={breakAll ? "break-all" : undefined}>
+      {visibleItems.join(", ")}
+      {remainingItems.length > 0 && (
+        <>
+          {" "}
+          <button
+            type="button"
+            onClick={() => setExpanded((current) => !current)}
+            aria-expanded={expanded}
+            title={remainingItems.join("\n")}
+            className="cursor-pointer font-semibold text-slate-700 underline underline-offset-2 hover:text-indigo-700"
+          >
+            {expanded ? "Show less" : `+${remainingItems.length}`}
+          </button>
+        </>
+      )}
+    </span>
+  );
+}
+
+function ExpandableSocialLinks({
+  links,
+}: {
+  links: Array<{ platform: string; url: string }>;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const visibleLinks = expanded ? links : links.slice(0, 4);
+  const remainingLinks = links.slice(4);
+
+  return (
+    <div className="flex max-w-[180px] flex-wrap items-center gap-1.5">
+      {visibleLinks.map(({ platform, url }) => {
+        const SocialIcon = getSocialPlatformIcon(platform);
+
+        return (
+          <a
+            key={`${platform}-${url}`}
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`${platform}: ${url}`}
+            className="inline-flex size-8 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:border-indigo-200 hover:text-indigo-700"
+            title={`${platform}: ${url}`}
+          >
+            <SocialIcon size={16} aria-hidden="true" />
+          </a>
+        );
+      })}
+      {remainingLinks.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setExpanded((current) => !current)}
+          aria-expanded={expanded}
+          title={remainingLinks
+            .map((link) => `${link.platform}: ${link.url}`)
+            .join("\n")}
+          className="cursor-pointer text-xs font-semibold text-slate-700 underline underline-offset-2 hover:text-indigo-700"
+        >
+          {expanded ? "Show less" : `+${remainingLinks.length}`}
+        </button>
       )}
     </div>
   );
@@ -231,6 +332,7 @@ export default function Home() {
   const [exporting, setExporting] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [validatingLeadId, setValidatingLeadId] = useState<string | null>(null);
+  const [deletingLeadId, setDeletingLeadId] = useState<string | null>(null);
 
   // Company discovery form
   const [industry, setIndustry] = useState("");
@@ -278,6 +380,34 @@ export default function Home() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
+
+    void createClient()
+      .auth.getSession()
+      .then(({ data: { session } }) => {
+        if (cancelled) return;
+        if (!session?.access_token) return;
+
+        const remainingMs = getRemainingSessionMs(session.user?.last_sign_in_at);
+        if (remainingMs <= 0) {
+          void signOutAndRedirectToLogin().catch(() => {});
+          return;
+        }
+
+        timeoutId = setTimeout(() => {
+          void signOutAndRedirectToLogin().catch(() => {});
+        }, remainingMs);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    };
+  }, []);
 
   async function scan() {
     if (!url.trim()) {
@@ -467,7 +597,11 @@ export default function Home() {
       const data = (await response.json().catch(() => ({}))) as {
         detail?: string;
         validation?: {
-          status?: "verified" | "partially_verified" | "needs_attention" | "not_verified";
+          status?:
+            | "verified"
+            | "partially_verified"
+            | "needs_attention"
+            | "not_verified";
           summary?: string;
         };
       };
@@ -495,15 +629,51 @@ export default function Home() {
     }
   }
 
+  async function deleteLead(lead: Lead) {
+    setDeletingLeadId(lead.id);
+
+    try {
+      const response = await authenticatedFetch(`${API}/api/leads/${lead.id}`, {
+        method: "DELETE",
+      });
+
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as {
+          detail?: unknown;
+        };
+        throw new Error(
+          formatApiErrorDetail(data.detail) || "Could not delete this lead.",
+        );
+      }
+
+      toast.success(`${lead.company_name || lead.domain} deleted.`);
+      await load();
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : "Could not delete this lead.",
+      );
+    } finally {
+      setDeletingLeadId(null);
+    }
+  }
+
   const visibleLeads = useMemo(() => leads, [leads]);
 
   async function exportCsv() {
     setExporting(true);
 
     try {
-      const response = await authenticatedFetch(`${API}/api/exports/leads`, {
-        method: "GET",
+      const params = new URLSearchParams({
+        search,
+        status,
+        min_score: minScore,
       });
+      const response = await authenticatedFetch(
+        `${API}/api/exports/leads?${params}`,
+        {
+          method: "GET",
+        },
+      );
 
       const data = (await response.json()) as {
         detail?: string;
@@ -583,10 +753,13 @@ export default function Home() {
             </p>
           </div>
           <button
+            type="button"
             onClick={() => void load()}
-            className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-lg border border-slate-200 bg-white px-4 text-sm font-semibold hover:bg-slate-50 md:self-auto"
+            disabled={loading}
+            className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-lg border border-slate-200 bg-white px-4 text-sm font-semibold hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 md:self-auto"
           >
-            <RefreshCw size={15} /> Refresh
+            <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
+            {loading ? "Refreshing..." : "Refresh"}
           </button>
         </div>
 
@@ -595,24 +768,28 @@ export default function Home() {
             {
               label: "Total leads",
               value: stats.total,
+              loadingText: "Loading leads...",
               icon: Users,
               note: "Unique company domains",
             },
             {
               label: "Email available",
               value: stats.with_email,
+              loadingText: "Loading emails...",
               icon: Mail,
               note: "Contact signal found",
             },
             {
               label: "High-priority",
               value: stats.high_score,
+              loadingText: "Loading priority...",
               icon: TrendingUp,
               note: "Score of 70 or higher",
             },
             {
               label: "Qualified",
               value: stats.qualified,
+              loadingText: "Loading qualified...",
               icon: CheckCircle2,
               note: "Marked by your team",
             },
@@ -627,8 +804,17 @@ export default function Home() {
                 </span>
                 <item.icon size={18} className="text-indigo-600" />
               </div>
-              <div className="mt-3 text-3xl font-bold tracking-tight">
-                {item.value}
+              <div className="mt-3 flex min-h-9 items-center">
+                {loading ? (
+                  <span className="inline-flex animate-pulse items-center gap-2 text-sm font-medium text-indigo-600">
+                    <RefreshCw size={15} className="animate-spin shrink-0" />
+                    {item.loadingText}
+                  </span>
+                ) : (
+                  <span className="text-3xl font-bold tracking-tight">
+                    {item.value}
+                  </span>
+                )}
               </div>
               <div className="mt-1 text-xs text-slate-500">{item.note}</div>
             </div>
@@ -988,18 +1174,10 @@ export default function Home() {
                                   size={14}
                                   className="mt-0.5 shrink-0 text-slate-400"
                                 />
-                                <span className="break-all">
-                                  {lead.emails.slice(0, 2).join(", ")}
-                                  {lead.emails.length > 2 && (
-                                    <span
-                                      className="cursor-help"
-                                      title={lead.emails.slice(2).join("\n")}
-                                    >
-                                      {" "}
-                                      +{lead.emails.length - 2}
-                                    </span>
-                                  )}
-                                </span>
+                                <ExpandableContactList
+                                  items={lead.emails}
+                                  breakAll
+                                />
                               </span>
                             ) : (
                               <span className="text-slate-400">
@@ -1007,21 +1185,12 @@ export default function Home() {
                               </span>
                             )}
                             {lead.phones?.length ? (
-                              <span className="flex items-center gap-1.5">
+                              <span className="flex items-start gap-1.5">
                                 <Phone
                                   size={14}
-                                  className="shrink-0 text-slate-400"
+                                  className="mt-0.5 shrink-0 text-slate-400"
                                 />
-                                {lead.phones.slice(0, 2).join(", ")}
-                                {lead.phones.length > 2 && (
-                                  <span
-                                    className="cursor-help"
-                                    title={lead.phones.slice(2).join("\n")}
-                                  >
-                                    {" "}
-                                    +{lead.phones.length - 2}
-                                  </span>
-                                )}
+                                <ExpandableContactList items={lead.phones} />
                               </span>
                             ) : (
                               <span className="text-slate-400">
@@ -1032,44 +1201,7 @@ export default function Home() {
                         </td>
                         <td className="px-5 py-4">
                           {socialLinks.length ? (
-                            <div className="flex max-w-[180px] flex-wrap items-center gap-1.5">
-                              {socialLinks
-                                .slice(0, 4)
-                                .map(({ platform, url }) => {
-                                  const SocialIcon =
-                                    getSocialPlatformIcon(platform);
-
-                                  return (
-                                    <a
-                                      key={`${platform}-${url}`}
-                                      href={url}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      aria-label={`${platform}: ${url}`}
-                                      className="inline-flex size-8 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:border-indigo-200 hover:text-indigo-700"
-                                      title={`${platform}: ${url}`}
-                                    >
-                                      <SocialIcon
-                                        size={16}
-                                        aria-hidden="true"
-                                      />
-                                    </a>
-                                  );
-                                })}
-                              {socialLinks.length > 4 && (
-                                <span
-                                  className="cursor-help"
-                                  title={socialLinks
-                                    .slice(4)
-                                    .map(
-                                      (link) => `${link.platform}: ${link.url}`,
-                                    )
-                                    .join("\n")}
-                                >
-                                  +{socialLinks.length - 4}
-                                </span>
-                              )}
-                            </div>
+                            <ExpandableSocialLinks links={socialLinks} />
                           ) : (
                             <span className="text-slate-400">
                               No social links
@@ -1121,14 +1253,28 @@ export default function Home() {
                           </div>
                         </td>
                         <td className="px-5 py-4">
-                          <a
-                            href={lead.website_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 hover:text-indigo-900"
-                          >
-                            <ExternalLink size={13} /> Open website
-                          </a>
+                          <div className="flex flex-col items-start gap-2">
+                            <a
+                              href={lead.website_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 hover:text-indigo-900"
+                            >
+                              <ExternalLink size={13} /> Open website
+                            </a>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${lead.company_name || lead.domain}`}
+                              onClick={() => void deleteLead(lead)}
+                              disabled={deletingLeadId === lead.id}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              <Trash2 size={13} />
+                              {deletingLeadId === lead.id
+                                ? "Deleting..."
+                                : "Delete"}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );

@@ -7,6 +7,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AuthShell } from "@/components/auth-shell";
+import { isSessionExpired } from "@/lib/auth-session";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
@@ -19,8 +20,21 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    void createClient().auth.getUser().then(({ data }) => {
-      if (data.user) router.replace("/dashboard");
+    if (
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("reason") ===
+        "session_expired"
+    ) {
+      setError("Your 24-hour session has expired. Please sign in again.");
+    }
+
+    void createClient().auth.getUser().then(async ({ data }) => {
+      if (!data.user) return;
+      if (isSessionExpired(data.user.last_sign_in_at)) {
+        await createClient().auth.signOut();
+        return;
+      }
+      router.replace("/dashboard");
     });
   }, [router]);
 

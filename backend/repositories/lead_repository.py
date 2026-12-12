@@ -62,21 +62,14 @@ def upsert_lead(db: Client, lead: dict[str, Any]) -> dict[str, Any]:
     return with_legacy_completeness_aliases(saved)
 
 
-def list_leads(
-    db: Client,
+def _apply_lead_filters(
+    query: Any,
     search: str,
     lead_status: str,
     min_score: int,
-    limit: int,
-) -> list[dict[str, Any]]:
-    """Return leads visible to the request-scoped RLS client."""
-    query = (
-        db.table("leads")
-        .select("*")
-        .gte("completeness_score", min_score)
-        .order("created_at", desc=True)
-        .limit(limit)
-    )
+) -> Any:
+    """Apply shared search, status, and minimum score filters to a leads query."""
+    query = query.gte("completeness_score", min_score)
     if lead_status != "all":
         query = query.eq("status", lead_status)
     if search.strip():
@@ -85,7 +78,24 @@ def list_leads(
             "company_name.ilike.%{term}%,domain.ilike.%{term}%,"
             "description.ilike.%{term}%".format(term=term)
         )
-    result = query.execute()
+    return query
+
+
+def list_leads(
+    db: Client,
+    search: str,
+    lead_status: str,
+    min_score: int,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Return leads visible to the request-scoped RLS client."""
+    query = _apply_lead_filters(
+        db.table("leads").select("*"),
+        search,
+        lead_status,
+        min_score,
+    )
+    result = query.order("created_at", desc=True).limit(limit).execute()
     return [with_legacy_completeness_aliases(lead) for lead in result.data or []]
 
 
@@ -100,6 +110,13 @@ def update_lead_status(db: Client, lead_id: str, lead_status: str) -> dict[str, 
     if not result.data:
         raise HTTPException(status_code=404, detail="Lead not found.")
     return with_legacy_completeness_aliases(result.data[0])
+
+
+def delete_lead(db: Client, lead_id: str) -> None:
+    """Delete a lead through the caller's RLS-scoped client."""
+    result = db.table("leads").delete().eq("id", lead_id).execute()
+    if not result.data:
+        raise HTTPException(status_code=404, detail="Lead not found.")
 
 
 def get_lead(db: Client, lead_id: str) -> dict[str, Any]:
@@ -150,16 +167,21 @@ def lead_statistics(db: Client) -> dict[str, int]:
     }
 
 
-def exportable_leads(db: Client) -> list[dict[str, Any]]:
-    """Load the bounded export projection through the user's RLS client."""
-    result = (
-        db.table("leads")
-        .select(
+def exportable_leads(
+    db: Client,
+    search: str = "",
+    lead_status: str = "all",
+    min_score: int = 0,
+) -> list[dict[str, Any]]:
+    """Load the bounded, filtered export projection through the user's RLS client."""
+    query = _apply_lead_filters(
+        db.table("leads").select(
             "company_name,domain,website_url,emails,"
             "phones,completeness_score,status,created_at"
-        )
-        .order("created_at", desc=True)
-        .limit(500)
-        .execute()
+        ),
+        search,
+        lead_status,
+        min_score,
     )
+    result = query.order("created_at", desc=True).limit(500).execute()
     return result.data or []

@@ -6,6 +6,7 @@ from core.rate_limiter import user_rate_limit
 from core.security import AuthenticatedUser, get_db, get_user_db, require_user
 from models.requests import StatusRequest
 from repositories.lead_repository import (
+    delete_lead,
     list_leads as list_user_leads,
     require_owned_lead,
     update_lead_status,
@@ -52,3 +53,17 @@ def update_status(
     """Update a user-owned lead's pipeline status."""
     require_owned_lead(get_db(), lead_id, user.id)
     return {"lead": update_lead_status(get_user_db(user), lead_id, request.status)}
+
+
+@router.delete(
+    "/api/leads/{lead_id}",
+    dependencies=[Depends(user_rate_limit("delete_lead", 30, 60))],
+)
+def remove_lead(
+    lead_id: str,
+    user: AuthenticatedUser = Depends(require_user),
+) -> dict:
+    """Delete a user-owned lead from the database."""
+    require_owned_lead(get_db(), lead_id, user.id)
+    delete_lead(get_user_db(user), lead_id)
+    return {"deleted": True, "id": lead_id}
