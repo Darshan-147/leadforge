@@ -11,7 +11,13 @@ from core.config import settings
 from repositories.lead_repository import exportable_leads
 
 
-def export_leads_csv_to_s3(db: Client, user_id: str) -> dict:
+def export_leads_csv_to_s3(
+    db: Client,
+    user_id: str,
+    search: str = "",
+    status: str = "all",
+    min_score: int = 0,
+) -> dict:
     """Generate a CSV from the user's leads and upload it to S3.
 
     Returns a dict with download_url, expires_in_seconds, and rows_exported.
@@ -42,7 +48,12 @@ def export_leads_csv_to_s3(db: Client, user_id: str) -> dict:
 
 
     # Use the authenticated user's Supabase client so RLS applies.
-    leads = exportable_leads(db)
+    leads = exportable_leads(
+        db,
+        search=search,
+        lead_status=status,
+        min_score=min_score,
+    )
 
     fields = [
         "company_name", "domain", "website_url",

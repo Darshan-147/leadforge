@@ -1,8 +1,33 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import Header, HTTPException, status
 from pydantic import BaseModel
 from supabase import Client, ClientOptions, create_client
 
 from core.config import settings
+
+SESSION_MAX_AGE = timedelta(hours=24)
+
+
+def is_session_expired(
+    last_sign_in_at: datetime | str | None,
+    now: datetime | None = None,
+) -> bool:
+    """Return True if the user's last sign-in is missing, invalid, or >= 24 hours old."""
+    if last_sign_in_at is None:
+        return True
+
+    if isinstance(last_sign_in_at, str):
+        try:
+            last_sign_in_at = datetime.fromisoformat(last_sign_in_at.replace("Z", "+00:00"))
+        except ValueError:
+            return True
+
+    if last_sign_in_at.tzinfo is None:
+        last_sign_in_at = last_sign_in_at.replace(tzinfo=timezone.utc)
+
+    current_time = now or datetime.now(timezone.utc)
+    return (current_time - last_sign_in_at) >= SESSION_MAX_AGE
 
 
 def get_db() -> Client:
@@ -39,6 +64,11 @@ async def require_user(
 
     if not user or not user.id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="The access token is invalid or expired.")
+    if is_session_expired(getattr(user, "last_sign_in_at", None)):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your 24-hour session has expired. Please sign in again.",
+        )
     return AuthenticatedUser(id=str(user.id), access_token=access_token)
 
 

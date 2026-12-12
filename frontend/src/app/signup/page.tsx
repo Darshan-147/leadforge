@@ -7,6 +7,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AuthShell } from "@/components/auth-shell";
+import { isSessionExpired } from "@/lib/auth-session";
 import { createClient } from "@/lib/supabase/client";
 
 export default function SignupPage() {
@@ -20,8 +21,13 @@ export default function SignupPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    void createClient().auth.getUser().then(({ data }) => {
-      if (data.user) router.replace("/dashboard");
+    void createClient().auth.getUser().then(async ({ data }) => {
+      if (!data.user) return;
+      if (isSessionExpired(data.user.last_sign_in_at)) {
+        await createClient().auth.signOut();
+        return;
+      }
+      router.replace("/dashboard");
     });
   }, [router]);
 

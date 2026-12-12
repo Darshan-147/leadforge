@@ -30,7 +30,7 @@ def create_application() -> FastAPI:
             if origin.strip()
         ],
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Authorization"],
     )
     application.include_router(health.router)
