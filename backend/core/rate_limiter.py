@@ -8,9 +8,7 @@ from core.security import AuthenticatedUser, require_user
 
 # In-memory rate limiter for a single backend process.
 # Keys are (operation name, authenticated user ID).
-_RATE_LIMIT_BUCKETS: dict[
-    tuple[str, str], tuple[int, deque[float]]
-] = {}
+_RATE_LIMIT_BUCKETS: dict[tuple[str, str], tuple[int, deque[float]]] = {}
 
 _RATE_LIMIT_LOCK = Lock()
 _RATE_LIMIT_REQUEST_COUNT = 0
@@ -42,20 +40,14 @@ def user_rate_limit(
                 timestamps = bucket[1]
 
             # Remove requests outside the current time window.
-            while (
-                timestamps
-                and now - timestamps[0] >= window_seconds
-            ):
+            while timestamps and now - timestamps[0] >= window_seconds:
                 timestamps.popleft()
 
             # Reject the request if the user has reached the limit.
             if len(timestamps) >= limit:
                 retry_after = max(
                     1,
-                    ceil(
-                        window_seconds
-                        - (now - timestamps[0])
-                    ),
+                    ceil(window_seconds - (now - timestamps[0])),
                 )
 
                 raise HTTPException(
@@ -64,9 +56,7 @@ def user_rate_limit(
                         f"Rate limit exceeded for {scope}. "
                         f"Try again in {retry_after} seconds."
                     ),
-                    headers={
-                        "Retry-After": str(retry_after)
-                    },
+                    headers={"Retry-After": str(retry_after)},
                 )
 
             timestamps.append(now)
@@ -79,15 +69,11 @@ def user_rate_limit(
                     stale_timestamps,
                 ) in list(_RATE_LIMIT_BUCKETS.items()):
                     while (
-                        stale_timestamps
-                        and now - stale_timestamps[0]
-                        >= stale_window
+                        stale_timestamps and now - stale_timestamps[0] >= stale_window
                     ):
                         stale_timestamps.popleft()
 
                     if not stale_timestamps:
-                        _RATE_LIMIT_BUCKETS.pop(
-                            stale_key, None
-                        )
+                        _RATE_LIMIT_BUCKETS.pop(stale_key, None)
 
     return enforce_limit

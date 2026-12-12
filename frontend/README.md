@@ -4,14 +4,17 @@ This Next.js 15 application is the authenticated LeadForge workspace.
 
 ## Architecture
 
-- `src/app/page.tsx` redirects signed-in users to `/dashboard` and others to `/login`.
-- `src/app/login/page.tsx` and `src/app/signup/page.tsx` implement Supabase email/password flows.
-- `src/app/dashboard/page.tsx` protects the dashboard during server rendering.
-- `src/middleware.ts` refreshes cookie-backed Supabase sessions.
-- `src/components/dashboard.tsx` loads leads/stats, discovers companies, scans candidates, changes status, reruns validation, exports CSV, and signs out.
+- `src/app/page.tsx` redirects signed-in users (with non-expired sessions) to `/dashboard` and others to `/login`.
+- `src/app/login/page.tsx` and `src/app/signup/page.tsx` implement Supabase email/password and Google OAuth (`src/components/social-auth-buttons.tsx`) flows, and handle session-expiration (`?reason=session_expired`) and OAuth failure (`?error=...`) notices.
+- `src/app/auth/callback/route.ts` exchanges the Supabase OAuth `code` for a cookie-backed session and redirects to a sanitized same-origin `next` path (defaulting to `/dashboard`), or `/login?error=oauth_failed` on failure.
+- `src/app/dashboard/page.tsx` protects the dashboard during server rendering and enforces the 24-hour session window.
+- `src/middleware.ts` refreshes cookie-backed Supabase sessions and signs out/redirects sessions older than 24 hours.
+- `src/lib/auth-session.ts` provides `SESSION_MAX_AGE_MS` (24 hours), `isSessionExpired`, `getRemainingSessionMs`, and `sanitizeNextPath` helpers.
+- `src/components/dashboard.tsx` loads leads/stats (with animated loading indicators in stats cards), discovers companies, scans candidates, updates status, reruns validation, deletes leads, exports filter-scoped CSVs (`search`, `status`, `min_score`), displays completeness scores and expandable/hoverable score reasons, contact lists, and social links, and signs out.
+- `src/components/lead-assistant.tsx` renders the floating/expandable Gemini AI assistant widget (`LeadAssistant`) with quick prompts, SSE streaming (`/api/chat/stream`), and native Confirm/Cancel cards for write previews (`/api/chat/confirm`, `/api/chat/cancel`).
 - `src/lib/supabase/` creates browser and server Supabase clients.
 
-Dashboard requests send the active Supabase access token as `Authorization: Bearer <token>`. The API URL defaults to `http://127.0.0.1:8000` only when `NEXT_PUBLIC_API_BASE_URL` is unset.
+Dashboard and AI assistant requests send the active Supabase access token as `Authorization: Bearer <token>` and enforce the 24-hour session lifetime client-side as well. The API URL defaults to `http://127.0.0.1:8000` only when `NEXT_PUBLIC_API_BASE_URL` is unset.
 
 ## Setup
 
@@ -22,6 +25,8 @@ npm run dev
 ```
 
 Set `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `.env`. The backend must include this frontend origin in `FRONTEND_ORIGIN`.
+
+For Google OAuth, enable the Google provider in Supabase (`Authentication → Providers → Google`), set **Site URL** to your primary app origin, and add `http://localhost:3000/**` (plus `https://<your-domain>/**` in production) to **Redirect URLs** so `/auth/callback?next=/dashboard` is permitted.
 
 ## Commands
 

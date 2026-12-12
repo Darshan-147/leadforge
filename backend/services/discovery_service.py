@@ -36,9 +36,7 @@ def search_web(query: str, limit: int, country: str):
     with _DISCOVER_CACHE_LOCK:
         # Avoid calling the provider while it's temporarily failing.
         if now < _SEARCH_BACKOFF_UNTIL:
-            retry_after = max(
-                1, ceil(_SEARCH_BACKOFF_UNTIL - now)
-            )
+            retry_after = max(1, ceil(_SEARCH_BACKOFF_UNTIL - now))
             raise HTTPException(
                 status_code=503,
                 detail=(
@@ -189,4 +187,3 @@ async def discover_candidates(request: DiscoverRequest) -> dict[str, Any]:
         "candidates": candidates,
         "message": "Review candidate websites before enriching them.",
     }
-

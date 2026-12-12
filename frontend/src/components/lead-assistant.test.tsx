@@ -1,5 +1,11 @@
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,7 +27,9 @@ import LeadAssistant, { INTRO_MESSAGE, QUICK_ACTIONS } from "./lead-assistant";
 
 function sseResponse(events: unknown[]): Response {
   const encoder = new TextEncoder();
-  const payload = events.map((ev) => `data: ${JSON.stringify(ev)}\n\n`).join("");
+  const payload = events
+    .map((ev) => `data: ${JSON.stringify(ev)}\n\n`)
+    .join("");
   const stream = new ReadableStream({
     start(controller) {
       controller.enqueue(encoder.encode(payload));
@@ -68,7 +76,9 @@ describe("LeadAssistant", () => {
     const user = userEvent.setup();
     render(<LeadAssistant />);
 
-    const launcher = await screen.findByRole("button", { name: "Ask LeadForge AI" });
+    const launcher = await screen.findByRole("button", {
+      name: "Ask LeadForge AI",
+    });
     expect(launcher.parentElement).toHaveClass("leadforge-neon-launcher");
 
     await user.click(launcher);
@@ -97,11 +107,17 @@ describe("LeadAssistant", () => {
                 action: "Update Lead",
                 lead_label: "Acme",
                 domain: "acme.com",
-                changes: [{ field: "company_name", from: "Acme", to: "Acme Corp" }],
+                changes: [
+                  { field: "company_name", from: "Acme", to: "Acme Corp" },
+                ],
               },
             },
           },
-          { type: "done", confirmations: [], tools_used: ["prepare_update_lead"] },
+          {
+            type: "done",
+            confirmations: [],
+            tools_used: ["prepare_update_lead"],
+          },
         ]),
       )
       .mockResolvedValueOnce(
@@ -118,23 +134,31 @@ describe("LeadAssistant", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<LeadAssistant onLeadsMutated={onLeadsMutated} />);
-    await user.click(await screen.findByRole("button", { name: "Ask LeadForge AI" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Ask LeadForge AI" }),
+    );
 
     const input = screen.getByLabelText("Message LeadForge AI");
     await user.type(input, "Change Acme to Acme Corp");
     fireEvent.keyDown(input, { key: "Enter", shiftKey: false });
 
-    expect(await screen.findByText("Please confirm updating Acme Co.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Please confirm updating Acme Co."),
+    ).toBeInTheDocument();
     const confirmBtn = screen.getByRole("button", { name: "Confirm" });
     await user.click(confirmBtn);
 
-    expect(await screen.findByText("Updated company_name on 'Acme Corp'.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Updated company_name on 'Acme Corp'."),
+    ).toBeInTheDocument();
     expect(onLeadsMutated).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringMatching(/\/api\/chat\/confirm$/),
       expect.objectContaining({
         method: "POST",
-        headers: expect.objectContaining({ Authorization: "Bearer valid-token" }),
+        headers: expect.objectContaining({
+          Authorization: "Bearer valid-token",
+        }),
       }),
     );
   });
@@ -158,10 +182,14 @@ describe("LeadAssistant", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<LeadAssistant />);
-    await user.click(await screen.findByRole("button", { name: "Ask LeadForge AI" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Ask LeadForge AI" }),
+    );
     await user.click(screen.getByRole("button", { name: "Find my leads." }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("AI service busy.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "AI service busy.",
+    );
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Recovered response.")).toBeInTheDocument();
   });
@@ -170,7 +198,9 @@ describe("LeadAssistant", () => {
     const user = userEvent.setup();
     render(<LeadAssistant />);
 
-    await user.click(await screen.findByRole("button", { name: "Ask LeadForge AI" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Ask LeadForge AI" }),
+    );
     expect(screen.getByText(INTRO_MESSAGE)).toBeInTheDocument();
 
     act(() => {
@@ -178,7 +208,9 @@ describe("LeadAssistant", () => {
     });
 
     await waitFor(() => {
-      expect(screen.queryByRole("button", { name: "Ask LeadForge AI" })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Ask LeadForge AI" }),
+      ).not.toBeInTheDocument();
     });
   });
 });

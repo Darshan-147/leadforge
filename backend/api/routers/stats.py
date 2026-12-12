@@ -6,7 +6,6 @@ from core.rate_limiter import user_rate_limit
 from core.security import AuthenticatedUser, get_user_db, require_user
 from repositories.lead_repository import lead_statistics
 
-
 router = APIRouter(tags=["stats"])
 
 

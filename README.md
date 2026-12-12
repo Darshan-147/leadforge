@@ -27,7 +27,7 @@ flowchart TB
 
     subgraph Frontend["Frontend — Vercel"]
         FE["Next.js 15 · React 19 · TypeScript"]
-        UI["Dashboard · Search · Lead Management"]
+        UI["Dashboard · Search · Lead Management · AI Assistant"]
         AUTH["Supabase SSR Authentication"]
         FE --> UI
         FE --> AUTH
@@ -38,7 +38,8 @@ flowchart TB
         AUTHZ["Bearer Token Verification"]
         DISC["Company Discovery — DDGS"]
         SCAN["Website Scanner — HTTPX + Beautiful Soup"]
-        SCORE["Lead Scoring and Validation"]
+        SCORE["Completeness Scoring and Validation"]
+        AI["AI Assistant — Google Gemini"]
         LIMIT["Per-user API Rate Limiting"]
         EXPORT["CSV Export Service — boto3"]
 
@@ -47,6 +48,7 @@ flowchart TB
         API --> DISC
         API --> SCAN
         SCAN --> SCORE
+        API --> AI
         API --> EXPORT
     end
 
@@ -67,6 +69,7 @@ flowchart TB
     EXT["Public Websites"]
     SEARCH["DDGS Search Provider"]
     HUNTER["Hunter API (Optional)"]
+    GEMINI["Google Gemini API (Optional)"]
 
     U --> FE
     AUTH <--> SA
@@ -75,6 +78,8 @@ flowchart TB
     DISC --> SEARCH
     SCAN --> EXT
     SCORE -. "Optional email verification" .-> HUNTER
+    AI -. "Streaming chat + tool calls" .-> GEMINI
+    AI -->|"User-scoped + confirmed writes"| RLS
     SCORE -->|"User-scoped database access"| RLS
     RLS --> DB
     EXPORT -->|"Fetch authenticated user's leads"| RLS
@@ -86,12 +91,13 @@ flowchart TB
 
 | Layer | Technologies | Responsibility |
 |---|---|---|
-| Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS, Base UI | User interface, authentication flow, lead discovery, filtering, status management, statistics, and exports |
-| Backend | Python, FastAPI, Uvicorn | REST API, authentication verification, discovery, website scanning, scoring, validation, and export processing |
+| Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS, Base UI | User interface, authentication flow, lead discovery, filtering, status management, deletion, statistics, AI assistant, and exports |
+| Backend | Python, FastAPI, Uvicorn | REST API, authentication verification, discovery, website scanning, completeness scoring, validation, AI orchestration, and export processing |
+| AI Assistant | Google Gemini (`google-genai`) | Streaming chat, product knowledge lookup, lead search/analysis, and confirmation-gated lead mutations |
 | Web discovery | DDGS | Find candidate company websites from industry, location, keywords, and country |
 | Website extraction | HTTPX, Beautiful Soup | Fetch public HTML pages and extract company information and contact signals |
 | Email validation | `email-validator`, `dnspython`, optional Hunter API | Check email syntax, DNS MX records, and optional external verification signals |
-| Authentication | Supabase Auth, Supabase SSR | Email/password authentication and session management |
+| Authentication | Supabase Auth, Supabase SSR | Email/password and Google OAuth authentication and session management |
 | Database | Supabase PostgreSQL, Row Level Security | Store and isolate user-owned lead records and associated metadata |
 | Cloud object storage | Amazon S3 | Store generated CSV exports privately |
 | Cloud permissions | AWS IAM | Restrict backend access to the required S3 resources |
@@ -102,10 +108,10 @@ flowchart TB
 
 #### 1. Authentication and authorization
 
-1. Users register or sign in through Supabase Auth.
-2. The frontend obtains the user's authenticated session and access token.
+1. Users register or sign in through Supabase Auth using email/password or Google OAuth (exchanging the PKCE code at `/auth/callback`).
+2. The frontend obtains the user's authenticated session and access token. Sessions are enforced with a 24-hour maximum lifetime from sign-in (`last_sign_in_at`) on both the frontend middleware/client and the backend.
 3. The frontend sends API requests to FastAPI over HTTPS with a Bearer token.
-4. The backend verifies the token against Supabase Auth before allowing protected operations.
+4. The backend verifies the token against Supabase Auth (and checks the 24-hour session window) before allowing protected operations.
 5. User-facing database queries use the authenticated user's token with the Supabase publishable key, allowing PostgreSQL Row Level Security policies to enforce data isolation.
 6. The Supabase service-role key remains exclusively on the backend for privileged server-side operations.
 
@@ -116,25 +122,31 @@ flowchart TB
 3. The user reviews candidates and selects a website to scan.
 4. FastAPI fetches accessible public HTML using HTTPX and Beautiful Soup.
 5. The scanner extracts company names, descriptions, email addresses, phone-like strings, and social links.
-6. LeadForge computes an explainable heuristic lead score based on the available company and contact signals.
-7. Website reachability, email syntax, DNS MX records, and optional Hunter results contribute to data-quality and validation signals.
+6. LeadForge computes an explainable heuristic completeness score (0–100) based on the available company and contact signals.
+7. Website reachability, email syntax, DNS MX records, and optional Hunter results determine the lead's validation status (`verified`, `partially_verified`, `needs_attention`, or `not_verified`).
 8. The resulting lead is saved or updated in Supabase under the authenticated user's account.
 
 The scanner is deliberately bounded: it processes at most five pages per scan and applies an eight-second HTTP request timeout by default. It does not bypass CAPTCHAs, authentication, paywalls, or anti-bot controls.
 
 #### 3. Lead management
 
-The dashboard calls the protected FastAPI endpoints to retrieve and filter leads, update lead statuses, rerun validation, and load statistics. The backend uses authenticated, user-scoped database access, while RLS protects records from cross-user access.
+The dashboard calls the protected FastAPI endpoints to retrieve and filter leads, update lead statuses, rerun validation, delete individual leads, and load statistics. The backend uses authenticated, user-scoped database access, while RLS protects records from cross-user access.
 
 Supported lead statuses are `new`, `reviewed`, `qualified`, and `disqualified`.
 
-#### 4. AWS S3 CSV export
+#### 4. AI assistant (`Google Gemini`)
+
+1. The dashboard embeds a floating AI assistant (`LeadAssistant`) that connects to `POST /api/chat/stream` (SSE) or `POST /api/chat`.
+2. The backend orchestrates Google Gemini with allowlisted, Pydantic-validated tools for product knowledge (`get_product_knowledge`), lead search/inspection (`search_leads`, `get_lead`), and quality analysis (`analyze_lead_quality`).
+3. Mutating actions (`prepare_create_lead`, `prepare_update_lead`, `prepare_delete_lead`, `prepare_bulk_delete_leads`) only generate a user-bound, single-use, TTL-enforced pending confirmation preview—no database writes occur until the user clicks **Confirm** (`POST /api/chat/confirm`) or **Cancel** (`POST /api/chat/cancel`) in the UI.
+
+#### 5. AWS S3 CSV export
 
 The CSV export workflow connects LeadForge to AWS without making the S3 bucket public.
 
 1. The user clicks **Export CSV** in the frontend.
-2. The frontend requests `GET /api/exports/leads` with the authenticated Supabase access token.
-3. FastAPI verifies the user and retrieves that user's leads through the RLS-protected database client. The export currently includes up to 500 records.
+2. The frontend requests `GET /api/exports/leads` with the authenticated Supabase access token and the active `search`, `status`, and `min_score` filters.
+3. FastAPI verifies the user and retrieves up to 500 matching leads through the RLS-protected database client.
 4. The backend generates the CSV and uploads it to the private S3 bucket under a user-specific object prefix:
 
    `exports/{user_id}/{uuid}.csv`
@@ -154,16 +166,22 @@ The application does not need public S3 object access to provide downloads.
 | `POST` | `/api/discover` | Discover candidate company websites |
 | `POST` | `/api/scan` | Scan a website, score the lead, validate signals, and save the result |
 | `GET` | `/api/leads` | Retrieve and filter the authenticated user's leads |
-| `PATCH` | `/api/leads/{lead_id}/status` | Update a lead's status |
+| `PATCH` | `/api/leads/{lead_id}/status` | Update a lead's pipeline status |
+| `DELETE` | `/api/leads/{lead_id}` | Delete a user-owned lead |
 | `POST` | `/api/leads/{lead_id}/validate` | Rerun lead validation |
 | `GET` | `/api/stats` | Retrieve lead statistics |
-| `GET` | `/api/exports/leads` | Generate and upload a CSV export to S3, then return a temporary download URL |
+| `GET` | `/api/exports/leads` | Generate and upload a filter-scoped CSV export to S3, then return a temporary download URL |
+| `POST` | `/api/chat` | Run a synchronous AI assistant turn |
+| `POST` | `/api/chat/stream` | Stream AI assistant deltas, tool statuses, and confirmation previews over SSE |
+| `POST` | `/api/chat/confirm` | Execute a pending AI write action after explicit user confirmation |
+| `POST` | `/api/chat/cancel` | Cancel a pending AI write action without modifying records |
 
 Protected endpoints require a valid Supabase access token. The `/health` endpoint is public.
 
 ### Security and Resource Controls
 
-- **Authentication:** Supabase access tokens are verified server-side before protected API operations.
+- **Authentication:** Supabase access tokens are verified server-side before protected API operations, with a 24-hour session lifetime enforced from sign-in.
+- **Confirmation-gated AI writes:** AI-proposed create, update, delete, and bulk-delete actions require explicit user confirmation via single-use, user-bound, TTL-enforced action IDs before any database write executes.
 - **Data isolation:** User-scoped database access and RLS policies restrict access to each user's records.
 - **Secret management:** Privileged Supabase and AWS credentials are kept in backend environment variables and are not exposed through the frontend.
 - **Private exports:** S3 Block Public Access is enabled; downloads use temporary presigned URLs.
@@ -182,6 +200,10 @@ leadforge/
 │   │   │   ├── api/
 │   │   │   │   └── validate-email-domain/
 │   │   │   │       └── route.ts
+│   │   │   ├── auth/
+│   │   │   │   └── callback/
+│   │   │   │       ├── route.ts
+│   │   │   │       └── route.test.ts
 │   │   │   ├── dashboard/
 │   │   │   │   └── page.tsx
 │   │   │   ├── login/
@@ -196,11 +218,17 @@ leadforge/
 │   │   │   ├── ui/                  # Reusable UI components
 │   │   │   ├── auth-shell.tsx
 │   │   │   ├── dashboard.tsx
-│   │   │   └── dashboard.test.tsx
+│   │   │   ├── dashboard.test.tsx
+│   │   │   ├── lead-assistant.tsx
+│   │   │   ├── lead-assistant.test.tsx
+│   │   │   ├── social-auth-buttons.tsx
+│   │   │   └── social-auth-buttons.test.tsx
 │   │   ├── lib/
 │   │   │   ├── supabase/
 │   │   │   │   ├── client.ts
 │   │   │   │   └── server.ts
+│   │   │   ├── auth-session.ts
+│   │   │   ├── auth-session.test.ts
 │   │   │   └── utils.ts
 │   │   ├── test/
 │   │   │   └── setup.ts
@@ -215,6 +243,7 @@ leadforge/
 ├── backend/
 │   ├── api/
 │   │   ├── routers/
+│   │   │   ├── chat.py
 │   │   │   ├── discovery.py
 │   │   │   ├── exports.py
 │   │   │   ├── health.py
@@ -233,6 +262,10 @@ leadforge/
 │   │   ├── email_cache_repository.py
 │   │   └── lead_repository.py
 │   ├── services/
+│   │   ├── ai_confirmations.py
+│   │   ├── ai_knowledge.py
+│   │   ├── ai_orchestrator.py
+│   │   ├── ai_tools.py
 │   │   ├── discovery_service.py
 │   │   ├── email_verification.py
 │   │   ├── export_service.py
@@ -240,9 +273,12 @@ leadforge/
 │   │   ├── lead_validation.py
 │   │   └── scanning_service.py
 │   ├── tests/
+│   │   ├── test_ai_assistant.py
 │   │   ├── test_application_structure.py
 │   │   ├── test_company_name.py
-│   │   └── test_core_behaviors.py
+│   │   ├── test_core_behaviors.py
+│   │   ├── test_lead_actions_and_export.py
+│   │   └── test_session_expiration.py
 │   ├── utils/
 │   │   └── url_utils.py             # URL safety and normalization
 │   ├── main.py                      # FastAPI application entry point
@@ -256,8 +292,10 @@ leadforge/
 ├── database/
 │   ├── schema.sql
 │   ├── migrations/
+│   │   ├── 001_verification_status.sql
 │   │   ├── 002_lead_validation.sql
 │   │   ├── 003_hunter_email_verification.sql
+│   │   ├── 004_completeness_score.sql
 │   │   └── 005_add_lead_ownership.sql
 │   └── README.md
 │
@@ -275,11 +313,11 @@ The database/ directory contains the base PostgreSQL schema, incremental migrati
 
 - **Vercel:** Deploys the `frontend` directory and supplies the public API URL and public Supabase configuration through environment variables.
 - **Render:** Deploys the `backend` directory and supplies Supabase credentials, the allowed frontend origin, and AWS S3 configuration through environment variables.
-- **Supabase:** Provides authentication, PostgreSQL storage, and RLS-based data access.
+- **Supabase:** Provides authentication (email/password and Google OAuth), PostgreSQL storage, and RLS-based data access. For Google OAuth, configure the Google provider in Supabase (`https://<project-ref>.supabase.co/auth/v1/callback` in Google Cloud Console), set Supabase **Site URL** to your primary frontend origin, and add `https://<domain>/**` (and `http://localhost:3000/**` for local dev) under **Redirect URLs**.
 - **Amazon S3:** Stores private CSV exports in the configured AWS region, `ap-south-1`.
 
 The frontend and backend communicate through the deployed HTTPS API. The backend connects separately to Supabase and Amazon S3 as needed.
 
 ### Current Scope and Limitations
 
-LeadForge currently implements synchronous lead discovery and scanning, authenticated lead management, validation, statistics, and private S3-backed CSV exports. Scanning is intentionally bounded, but concurrent scan scheduling, background job queues, distributed rate limiting, automatic retries, and team-based access controls are not implemented. Website search results, contact extraction, and email verification can be incomplete or affected by external provider limits.
+LeadForge currently implements synchronous lead discovery and scanning, authenticated lead management (including deletion), validation, statistics, an optional Gemini-powered AI assistant with confirmation-gated writes, and private S3-backed filter-scoped CSV exports. Scanning is intentionally bounded, and concurrent scan scheduling, background job queues, distributed rate limiting/confirmation storage, automatic retries, and team-based access controls are not implemented. Website search results, contact extraction, and email verification can be incomplete or affected by external provider limits.

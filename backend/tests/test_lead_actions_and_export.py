@@ -28,7 +28,9 @@ class LeadDeletionTests(unittest.TestCase):
             },
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn("DELETE", response.headers.get("access-control-allow-methods", ""))
+        self.assertIn(
+            "DELETE", response.headers.get("access-control-allow-methods", "")
+        )
 
     def test_delete_endpoint_requires_authentication(self):
         client = TestClient(app)
@@ -71,7 +73,10 @@ class FilteredExportTests(unittest.TestCase):
         user = AuthenticatedUser(id="user-a", access_token="token-a")
         user_db = mock.Mock()
         mock_get_user_db.return_value = user_db
-        mock_export_csv.return_value = {"download_url": "https://s3.example/file.csv", "rows_exported": 1}
+        mock_export_csv.return_value = {
+            "download_url": "https://s3.example/file.csv",
+            "rows_exported": 1,
+        }
 
         result = export_leads_to_s3(
             search="acme",
@@ -98,9 +103,13 @@ class FilteredExportTests(unittest.TestCase):
         or_query = eq.or_.return_value
         order = or_query.order.return_value
         limit = order.limit.return_value
-        limit.execute.return_value.data = [{"domain": "acme.example", "status": "qualified", "completeness_score": 75}]
+        limit.execute.return_value.data = [
+            {"domain": "acme.example", "status": "qualified", "completeness_score": 75}
+        ]
 
-        rows = exportable_leads(db, search="acme", lead_status="qualified", min_score=40)
+        rows = exportable_leads(
+            db, search="acme", lead_status="qualified", min_score=40
+        )
 
         self.assertEqual(len(rows), 1)
         select.gte.assert_called_once_with("completeness_score", 40)

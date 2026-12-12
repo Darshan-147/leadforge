@@ -7,7 +7,6 @@ from core.security import AuthenticatedUser, get_db, get_user_db, require_user
 from models.requests import ScanRequest
 from services.scanning_service import scan_and_save_lead
 
-
 router = APIRouter(tags=["scans"])
 
 
