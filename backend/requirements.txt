@@ -8,3 +8,4 @@ email-validator>=2.2,<3
 dnspython>=2.6,<3
 ddgs
 boto3
+google-genai>=1.0,<2

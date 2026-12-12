@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.routers import (
+    chat,
     discovery,
     exports,
     health,
@@ -40,6 +41,7 @@ def create_application() -> FastAPI:
     application.include_router(validation.router)
     application.include_router(stats.router)
     application.include_router(exports.router)
+    application.include_router(chat.router)
     return application
 
 

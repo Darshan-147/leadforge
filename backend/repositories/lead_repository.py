@@ -67,11 +67,14 @@ def _apply_lead_filters(
     search: str,
     lead_status: str,
     min_score: int,
+    validation_status: str = "all",
 ) -> Any:
-    """Apply shared search, status, and minimum score filters to a leads query."""
+    """Apply shared search, status, validation_status, and minimum score filters to a leads query."""
     query = query.gte("completeness_score", min_score)
     if lead_status != "all":
         query = query.eq("status", lead_status)
+    if validation_status != "all":
+        query = query.eq("validation_status", validation_status)
     if search.strip():
         term = search.strip().replace("%", "").replace(",", " ")
         query = query.or_(
@@ -87,6 +90,8 @@ def list_leads(
     lead_status: str,
     min_score: int,
     limit: int,
+    validation_status: str = "all",
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     """Return leads visible to the request-scoped RLS client."""
     query = _apply_lead_filters(
@@ -94,8 +99,14 @@ def list_leads(
         search,
         lead_status,
         min_score,
+        validation_status=validation_status,
     )
-    result = query.order("created_at", desc=True).limit(limit).execute()
+    ordered = query.order("created_at", desc=True)
+    if offset > 0:
+        ordered = ordered.range(offset, offset + limit - 1)
+    else:
+        ordered = ordered.limit(limit)
+    result = ordered.execute()
     return [with_legacy_completeness_aliases(lead) for lead in result.data or []]
 
 
@@ -104,6 +115,23 @@ def update_lead_status(db: Client, lead_id: str, lead_status: str) -> dict[str, 
     result = (
         db.table("leads")
         .update({"status": lead_status})
+        .eq("id", lead_id)
+        .execute()
+    )
+    if not result.data:
+        raise HTTPException(status_code=404, detail="Lead not found.")
+    return with_legacy_completeness_aliases(result.data[0])
+
+
+def update_lead_fields(
+    db: Client,
+    lead_id: str,
+    fields: dict[str, Any],
+) -> dict[str, Any]:
+    """Update allowed lead fields through the caller's RLS-scoped client."""
+    result = (
+        db.table("leads")
+        .update(fields)
         .eq("id", lead_id)
         .execute()
     )
