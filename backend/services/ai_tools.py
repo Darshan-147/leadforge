@@ -1,5 +1,6 @@
 """Allowlisted, Pydantic-validated AI tools and confirmation execution."""
 
+import asyncio
 import logging
 from typing import Any, Literal
 
@@ -7,6 +8,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 from core.security import AuthenticatedUser, get_db, get_user_db
+from models.requests import DiscoverRequest
 from repositories.lead_repository import (
     delete_lead,
     existing_lead_status,
@@ -23,8 +25,10 @@ from services.ai_confirmations import (
     create_pending_confirmation,
 )
 from services.ai_knowledge import get_product_knowledge
+from services.discovery_service import discover_candidates
 from services.email_verification import normalize_email_address, validate_email_syntax
 from services.lead_scoring import score_completeness
+from services.scanning_service import scan_website_to_lead_payload
 from utils.url_utils import domain_of, normalized_url
 
 logger = logging.getLogger("leadforge.ai_audit")
@@ -61,6 +65,14 @@ class GetLeadInput(BaseModel):
 
 class AnalyzeLeadQualityInput(BaseModel):
     lead_id: str = Field(min_length=1, max_length=128)
+
+
+class DiscoverCompaniesInput(BaseModel):
+    industry: str = Field(min_length=2, max_length=100)
+    location: str = Field(default="", max_length=100)
+    keywords: str = Field(default="", max_length=100)
+    country: Literal["IN", "US", "GB", "CA"] = "IN"
+    limit: int = Field(default=10, ge=1, le=20)
 
 
 class PrepareCreateLeadInput(BaseModel):
@@ -265,11 +277,49 @@ def tool_analyze_lead_quality(
     }
 
 
-def tool_prepare_create_lead(
+async def tool_discover_companies(
+    args: DiscoverCompaniesInput,
+) -> dict[str, Any]:
+    """Discover public company website candidates using the same pipeline as manual search."""
+    request = DiscoverRequest(
+        industry=args.industry.strip(),
+        location=args.location.strip(),
+        keywords=args.keywords.strip(),
+        country=args.country,
+        limit=args.limit,
+    )
+    result = await discover_candidates(request)
+    return {
+        "count": result.get("count", 0),
+        "query": result.get("query", ""),
+        "candidates": result.get("candidates", []),
+        "search_params": {
+            "industry": request.industry,
+            "location": request.location,
+            "keywords": request.keywords,
+            "country": request.country,
+            "limit": request.limit,
+        },
+    }
+
+
+def _merge_unique(primary: list[str], secondary: list[str], max_items: int) -> list[str]:
+    merged: list[str] = []
+    seen: set[str] = set()
+    for item in [*primary, *secondary]:
+        if item and item not in seen:
+            seen.add(item)
+            merged.append(item)
+            if len(merged) >= max_items:
+                break
+    return merged
+
+
+async def tool_prepare_create_lead(
     args: PrepareCreateLeadInput,
     user: AuthenticatedUser,
 ) -> tuple[dict[str, Any], PendingConfirmation | None]:
-    """Validate and preview creating a new lead; never mutates the DB."""
+    """Scan/validate website and preview creating a new lead; never mutates the DB."""
     emails = _validate_and_normalize_emails(args.emails)
     phones = _normalize_phones(args.phones)
 
@@ -296,33 +346,109 @@ def tool_prepare_create_lead(
     domain = domain_of(safe_url)
     company_name = (args.company_name or "").strip() or None
     description = (args.description or "").strip() or None
+    has_manual_fields = bool(company_name or description or emails or phones)
+
+    scan_warning: str | None = None
+    scanned_lead: dict[str, Any] | None = None
+    scanned_name_source: str | None = None
+
+    try:
+        scan_result = await scan_website_to_lead_payload(
+            request_url=safe_url,
+            user_id=user.id,
+            cache_db_factory=get_db,
+        )
+        scanned_lead = scan_result.get("lead") or {}
+        scanned_name_source = scan_result.get("company_name_source")
+    except HTTPException as exc:
+        if not has_manual_fields:
+            return (
+                {
+                    "error": str(exc.detail),
+                    "needs_more_info": True,
+                    "message": f"Could not scan {safe_url}: {exc.detail}",
+                },
+                None,
+            )
+        scan_warning = (
+            f"Website scan could not complete ({exc.detail}). "
+            "Preview uses only the details you provided."
+        )
 
     user_db = get_user_db(user)
     existing_status = existing_lead_status(user_db, domain)
 
-    score, reasons = score_completeness(
-        company_name=company_name,
-        description=description,
-        emails=emails,
-        phones=phones,
-        socials={},
-        name_source="page_title" if company_name else None,
-    )
-
-    lead_payload = {
-        "user_id": user.id,
-        "domain": domain,
-        "website_url": safe_url,
-        "company_name": company_name,
-        "description": description,
-        "emails": emails,
-        "phones": phones,
-        "social_links": {},
-        "source_url": safe_url,
-        "completeness_score": score,
-        "completeness_reasons": reasons,
-        "status": existing_status or args.status,
-    }
+    if scanned_lead is not None:
+        scanned_name = scanned_lead.get("company_name")
+        final_company_name = scanned_name or company_name
+        final_name_source = (
+            scanned_name_source
+            if scanned_name
+            else ("page_title" if company_name else None)
+        )
+        final_description = scanned_lead.get("description") or description
+        final_emails = _merge_unique(
+            list(scanned_lead.get("emails") or []), emails, 30
+        )
+        final_phones = _merge_unique(
+            list(scanned_lead.get("phones") or []), phones, 20
+        )
+        final_socials = dict(scanned_lead.get("social_links") or {})
+        final_url = scanned_lead.get("website_url") or safe_url
+        final_domain = scanned_lead.get("domain") or domain
+        score, reasons = score_completeness(
+            company_name=final_company_name,
+            description=final_description,
+            emails=final_emails,
+            phones=final_phones,
+            socials=final_socials,
+            name_source=final_name_source,
+        )
+        lead_payload = {
+            **scanned_lead,
+            "user_id": user.id,
+            "domain": final_domain,
+            "website_url": final_url,
+            "company_name": final_company_name,
+            "description": final_description,
+            "emails": final_emails,
+            "phones": final_phones,
+            "social_links": final_socials,
+            "source_url": final_url,
+            "completeness_score": score,
+            "completeness_reasons": reasons,
+            "status": existing_status or args.status,
+        }
+    else:
+        final_socials = {}
+        final_url = safe_url
+        final_domain = domain
+        final_company_name = company_name
+        final_description = description
+        final_emails = emails
+        final_phones = phones
+        score, reasons = score_completeness(
+            company_name=final_company_name,
+            description=final_description,
+            emails=final_emails,
+            phones=final_phones,
+            socials=final_socials,
+            name_source="page_title" if final_company_name else None,
+        )
+        lead_payload = {
+            "user_id": user.id,
+            "domain": final_domain,
+            "website_url": final_url,
+            "company_name": final_company_name,
+            "description": final_description,
+            "emails": final_emails,
+            "phones": final_phones,
+            "social_links": final_socials,
+            "source_url": final_url,
+            "completeness_score": score,
+            "completeness_reasons": reasons,
+            "status": existing_status or args.status,
+        }
 
     preview = {
         "action": (
@@ -333,28 +459,33 @@ def tool_prepare_create_lead(
         "duplicate_detected": bool(existing_status),
         "existing_status": existing_status,
         "lead": {
-            "company_name": company_name or domain,
-            "domain": domain,
-            "website_url": safe_url,
-            "emails": emails,
-            "phones": phones,
-            "description": description,
+            "company_name": lead_payload.get("company_name") or final_domain,
+            "domain": final_domain,
+            "website_url": final_url,
+            "emails": final_emails,
+            "phones": final_phones,
+            "description": final_description,
+            "social_links": final_socials,
             "status": lead_payload["status"],
             "completeness_score": score,
+            "completeness_reasons": reasons,
+            "validation_status": lead_payload.get("validation_status"),
         },
         "note": (
-            f"A lead for domain '{domain}' already exists (status: {existing_status}). Confirming will update that record while preserving its status."
+            f"A lead for domain '{final_domain}' already exists (status: {existing_status}). Confirming will update that record while preserving its status."
             if existing_status
             else "Confirming will create this lead in your LeadForge pipeline."
         ),
     }
+    if scan_warning:
+        preview["warning"] = scan_warning
 
     confirmation = create_pending_confirmation(
         user_id=user.id,
         operation="create_lead",
         payload=lead_payload,
         preview=preview,
-        expected_state={"domain": domain, "existed": bool(existing_status)},
+        expected_state={"domain": final_domain, "existed": bool(existing_status)},
     )
     return (
         {
@@ -629,7 +760,7 @@ def tool_prepare_bulk_delete_leads(
     )
 
 
-def dispatch_tool_call(
+async def async_dispatch_tool_call(
     tool_name: str,
     raw_args: dict[str, Any],
     user: AuthenticatedUser,
@@ -639,6 +770,9 @@ def dispatch_tool_call(
         if tool_name == "get_product_knowledge":
             parsed = ProductKnowledgeInput.model_validate(raw_args)
             return get_product_knowledge(parsed.topic), None
+        if tool_name == "discover_companies":
+            parsed = DiscoverCompaniesInput.model_validate(raw_args)
+            return await tool_discover_companies(parsed), None
         if tool_name == "search_leads":
             parsed = SearchLeadsInput.model_validate(raw_args)
             return tool_search_leads(parsed, user), None
@@ -650,7 +784,7 @@ def dispatch_tool_call(
             return tool_analyze_lead_quality(parsed, user), None
         if tool_name == "prepare_create_lead":
             parsed = PrepareCreateLeadInput.model_validate(raw_args)
-            return tool_prepare_create_lead(parsed, user)
+            return await tool_prepare_create_lead(parsed, user)
         if tool_name == "prepare_update_lead":
             parsed = PrepareUpdateLeadInput.model_validate(raw_args)
             return tool_prepare_update_lead(parsed, user)
@@ -670,6 +804,15 @@ def dispatch_tool_call(
         return {"error": str(exc.detail)}, None
 
     return {"error": f"Tool '{tool_name}' is not allowlisted."}, None
+
+
+def dispatch_tool_call(
+    tool_name: str,
+    raw_args: dict[str, Any],
+    user: AuthenticatedUser,
+) -> tuple[dict[str, Any], PendingConfirmation | None]:
+    """Synchronous wrapper around async_dispatch_tool_call for sync callers and unit tests."""
+    return asyncio.run(async_dispatch_tool_call(tool_name, raw_args, user))
 
 
 def execute_confirmed_action(

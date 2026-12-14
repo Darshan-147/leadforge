@@ -15,6 +15,7 @@ from core.config import settings
 from core.security import AuthenticatedUser
 from services.ai_tools import (
     AnalyzeLeadQualityInput,
+    DiscoverCompaniesInput,
     GetLeadInput,
     PrepareBulkDeleteLeadsInput,
     PrepareCreateLeadInput,
@@ -22,7 +23,7 @@ from services.ai_tools import (
     PrepareUpdateLeadInput,
     ProductKnowledgeInput,
     SearchLeadsInput,
-    dispatch_tool_call,
+    async_dispatch_tool_call,
 )
 
 logger = logging.getLogger("leadforge.ai")
@@ -37,8 +38,10 @@ You operate in two modes:
    - Never invent scoring weights, validation rules, integrations, or capabilities that are not returned by `get_product_knowledge`.
    - Explain concepts clearly for non-technical users, using concrete examples where helpful.
 
-2. Agentic Lead Management Mode:
-   - You can search leads (`search_leads`), inspect a lead (`get_lead`), analyze lead quality and missing fields (`analyze_lead_quality`), and prepare write operations (`prepare_create_lead`, `prepare_update_lead`, `prepare_delete_lead`, `prepare_bulk_delete_leads`).
+2. Agentic Lead Management & Discovery Mode:
+   - You can discover new potential business websites (`discover_companies`), search saved leads (`search_leads`), inspect a lead (`get_lead`), analyze lead quality and missing fields (`analyze_lead_quality`), and prepare write operations (`prepare_create_lead`, `prepare_update_lead`, `prepare_delete_lead`, `prepare_bulk_delete_leads`).
+   - Whenever a user asks you to find or discover businesses/leads by industry, type, or location (e.g. "find jewellery shops in Surat"), ALWAYS call `discover_companies` directly with `industry`, `location`, `keywords`, `country`, and `limit` (e.g., `country="IN"` for Indian cities like Surat, `country="US"` for US cities). Never give manual instructions to use the Discover Companies form instead of running `discover_companies`.
+   - When `prepare_create_lead` is called with a website URL or domain, LeadForge automatically scans and validates the website just like manual discovery.
    - All write operations (create, update, delete, bulk delete) ONLY prepare a preview and require the user to click the native Confirm button in the UI.
    - Never claim a lead was created, updated, or deleted unless a confirmation was actually executed. When a `prepare_*` tool returns `confirmation_required`, summarize the exact preview and ask the user to use the Confirm or Cancel buttons.
    - If multiple leads match a user's update or delete request, list the matching leads (company name, domain, email, ID) and ask the user to clarify which one they mean.
@@ -64,6 +67,11 @@ def _build_tool_declarations() -> list[types.Tool]:
             "get_product_knowledge",
             "Retrieve verified LeadForge documentation about how discovery, scanning, completeness scoring, validation, email verification, storage, duplicates, CSV exports, integrations, or limitations work.",
             ProductKnowledgeInput,
+        ),
+        (
+            "discover_companies",
+            "Discover public company website candidates by industry, location, keywords, and country (populates the dashboard discovery results, same as manual search).",
+            DiscoverCompaniesInput,
         ),
         (
             "search_leads",
@@ -294,7 +302,16 @@ async def stream_chat_turn(
             yield {"type": "tool_status", "tool": tool_name, "status": "running"}
 
             raw_args = dict(call.args or {})
-            result, confirmation = dispatch_tool_call(tool_name, raw_args, user)
+            result, confirmation = await async_dispatch_tool_call(
+                tool_name, raw_args, user
+            )
+            if tool_name == "discover_companies" and "candidates" in result:
+                yield {
+                    "type": "discovery_results",
+                    "search_params": result.get("search_params", {}),
+                    "candidates": result.get("candidates", []),
+                    "count": result.get("count", 0),
+                }
             if confirmation is not None:
                 public_conf = confirmation.to_public_dict()
                 pending_confirmations.append(public_conf)

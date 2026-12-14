@@ -88,8 +88,26 @@ export type ChatMessage = {
   confirmations?: ConfirmationPreview[];
 };
 
+export type DiscoveryResultsPayload = {
+  search_params: {
+    industry: string;
+    location: string;
+    keywords: string;
+    country: string;
+    limit: number;
+  };
+  candidates: Array<{
+    title: string;
+    url: string;
+    domain: string;
+    snippet: string;
+  }>;
+  count: number;
+};
+
 type LeadAssistantProps = {
   onLeadsMutated?: () => void | Promise<void>;
+  onDiscoveryResults?: (payload: DiscoveryResultsPayload) => void;
   onSessionExpired?: () => void;
 };
 
@@ -171,6 +189,12 @@ function ConfirmationCard({
             <div>
               <span className="font-medium">Emails:</span>{" "}
               {preview.lead.emails.join(", ")}
+            </div>
+          )}
+          {preview.lead.phones && preview.lead.phones.length > 0 && (
+            <div>
+              <span className="font-medium">Phones:</span>{" "}
+              {preview.lead.phones.join(", ")}
             </div>
           )}
           <div>
@@ -273,6 +297,7 @@ function ConfirmationCard({
 
 export default function LeadAssistant({
   onLeadsMutated,
+  onDiscoveryResults,
   onSessionExpired,
 }: LeadAssistantProps) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -470,6 +495,9 @@ export default function LeadAssistant({
                 message?: string;
                 confirmation?: ConfirmationPreview;
                 confirmations?: ConfirmationPreview[];
+                search_params?: DiscoveryResultsPayload["search_params"];
+                candidates?: DiscoveryResultsPayload["candidates"];
+                count?: number;
               };
 
               if (event.type === "delta" && event.text) {
@@ -483,6 +511,16 @@ export default function LeadAssistant({
                 );
               } else if (event.type === "tool_status" && event.tool) {
                 setToolStatus(`Running ${event.tool.replace(/_/g, " ")}...`);
+              } else if (
+                event.type === "discovery_results" &&
+                event.candidates &&
+                event.search_params
+              ) {
+                onDiscoveryResults?.({
+                  search_params: event.search_params,
+                  candidates: event.candidates,
+                  count: event.count ?? event.candidates.length,
+                });
               } else if (event.type === "confirmation" && event.confirmation) {
                 setMessages((prev) =>
                   prev.map((m) =>

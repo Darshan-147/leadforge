@@ -38,7 +38,9 @@ import { getRemainingSessionMs, isSessionExpired } from "@/lib/auth-session";
 import { createClient } from "@/lib/supabase/client";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
-import LeadAssistant from "@/components/lead-assistant";
+import LeadAssistant, {
+  type DiscoveryResultsPayload,
+} from "@/components/lead-assistant";
 
 const API = (
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000"
@@ -1296,6 +1298,21 @@ export default function Home() {
       </div>
       <LeadAssistant
         onLeadsMutated={load}
+        onDiscoveryResults={(payload: DiscoveryResultsPayload) => {
+          setIndustry(payload.search_params.industry || "");
+          setLocation(payload.search_params.location || "");
+          setKeywords(payload.search_params.keywords || "");
+          setCountry(payload.search_params.country || "IN");
+          setDiscoveryLimit(String(payload.search_params.limit || 10));
+          setCandidates(payload.candidates ?? []);
+          if (payload.count) {
+            toast.success(
+              `Found ${payload.count} candidate website(s). Review them below.`,
+            );
+          } else {
+            toast.warning("No candidates found. Try broader search terms.");
+          }
+        }}
         onSessionExpired={() => {
           void signOutAndRedirectToLogin().catch(() => {});
         }}

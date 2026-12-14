@@ -318,13 +318,12 @@ async def fetch_html(client: httpx.AsyncClient, url: str) -> tuple[str, str] | N
         return None
 
 
-async def scan_and_save_lead(
+async def scan_website_to_lead_payload(
     request_url: str,
     user_id: str,
-    user_db_factory: Callable[[], Client],
     cache_db_factory: Callable[[], Client],
 ) -> dict[str, Any]:
-    """Scan a bounded public site, validate its signals, and upsert its lead."""
+    """Scan a bounded public site and build an enriched, validated lead payload without saving."""
     start_url = normalized_url(request_url)
     start_domain = domain_of(start_url)
     max_pages = max(1, min(int(settings.max_pages_per_scan), 5))
@@ -429,7 +428,6 @@ async def scan_and_save_lead(
 
     # Preserve the prior ordering: no database client is created for an unreadable
     # or anti-bot page.
-    db = user_db_factory()
     cache_db = cache_db_factory()
     unique_emails: list[str] = []
     seen_emails: set[str] = set()
@@ -456,7 +454,6 @@ async def scan_and_save_lead(
         emails,
         hunter_results,
     )
-    existing_status = existing_lead_status(db, start_domain)
     lead = {
         "user_id": user_id,
         "domain": start_domain,
@@ -469,15 +466,38 @@ async def scan_and_save_lead(
         "source_url": start_url,
         "completeness_score": completeness_score,
         "completeness_reasons": completeness_reasons,
-        "status": existing_status or "new",
         "hunter_verification_results": hunter_results,
         "hunter_verification_checked_at": datetime.now(timezone.utc).isoformat(),
         **validation_data,
     }
+    return {
+        "lead": lead,
+        "pages_checked": len(visited),
+        "company_name_source": name_source,
+        "hunter_verification": hunter_results,
+    }
+
+
+async def scan_and_save_lead(
+    request_url: str,
+    user_id: str,
+    user_db_factory: Callable[[], Client],
+    cache_db_factory: Callable[[], Client],
+) -> dict[str, Any]:
+    """Scan a bounded public site, validate its signals, and upsert its lead."""
+    scan_result = await scan_website_to_lead_payload(
+        request_url=request_url,
+        user_id=user_id,
+        cache_db_factory=cache_db_factory,
+    )
+    lead = dict(scan_result["lead"])
+    db = user_db_factory()
+    existing_status = existing_lead_status(db, lead["domain"])
+    lead["status"] = existing_status or "new"
     saved = upsert_lead(db, lead)
     return {
         "lead": saved,
-        "pages_checked": len(visited),
-        "hunter_verification": hunter_results,
+        "pages_checked": scan_result["pages_checked"],
+        "hunter_verification": scan_result["hunter_verification"],
         "message": "Lead saved or updated successfully.",
     }

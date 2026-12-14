@@ -164,6 +164,11 @@ class AIAssistantTests(unittest.TestCase):
             cancel_action(pending.action_id, self.user_b)
         self.assertEqual(cancel_ctx.exception.status_code, 403)
 
+    @mock.patch(
+        "services.ai_tools.scan_website_to_lead_payload",
+        new_callable=mock.AsyncMock,
+        side_effect=HTTPException(status_code=422, detail="Unreachable in unit test"),
+    )
     @mock.patch("services.ai_tools.normalized_url", return_value="https://acme.com")
     @mock.patch("services.ai_tools.upsert_lead")
     @mock.patch("services.ai_tools.existing_lead_status", return_value=None)
@@ -176,6 +181,7 @@ class AIAssistantTests(unittest.TestCase):
         _mock_existing,
         mock_upsert,
         _mock_normalized_url,
+        _mock_scan,
     ):
         mock_get_db.return_value = mock.Mock()
         mock_get_user_db.return_value = mock.Mock()
@@ -444,6 +450,199 @@ class AIAssistantTests(unittest.TestCase):
 
         with mock.patch.object(settings, "gemini_thinking_level", "invalid-level"):
             self.assertIsNone(_build_thinking_config())
+
+    @mock.patch("services.ai_tools.normalized_url", return_value="https://wpcapital.com/")
+    @mock.patch("services.ai_tools.existing_lead_status", return_value=None)
+    @mock.patch("services.ai_tools.get_user_db")
+    @mock.patch("services.ai_tools.get_db")
+    @mock.patch("services.ai_tools.scan_website_to_lead_payload", new_callable=mock.AsyncMock)
+    def test_prepare_create_lead_scans_website_and_matches_manual_score(
+        self,
+        mock_scan,
+        mock_get_db,
+        mock_get_user_db,
+        _mock_existing,
+        _mock_norm,
+    ):
+        mock_get_db.return_value = mock.Mock()
+        mock_get_user_db.return_value = mock.Mock()
+        mock_scan.return_value = {
+            "lead": {
+                "user_id": "user-a",
+                "domain": "wpcapital.com",
+                "website_url": "https://wpcapital.com/",
+                "company_name": "WestPark Capital",
+                "description": "Full service investment banking firm.",
+                "emails": [],
+                "phones": ["310-843-9300"],
+                "social_links": {"linkedin": ["https://linkedin.com/company/westpark"]},
+                "source_url": "https://wpcapital.com/",
+                "completeness_score": 75,
+                "completeness_reasons": ["Public website found (+15)"],
+                "validation_status": "partially_verified",
+                "validation_summary": "Website: Reachable.",
+            },
+            "pages_checked": 3,
+            "company_name_source": "organization_schema",
+            "hunter_verification": [],
+        }
+
+        res, conf = dispatch_tool_call(
+            "prepare_create_lead",
+            {"website_url": "https://wpcapital.com/"},
+            self.user_a,
+        )
+        self.assertIsNotNone(conf)
+        self.assertEqual(res["status"], "confirmation_required")
+        preview_lead = conf.preview["lead"]
+        self.assertEqual(preview_lead["company_name"], "WestPark Capital")
+        self.assertEqual(preview_lead["completeness_score"], 75)
+        self.assertEqual(preview_lead["phones"], ["310-843-9300"])
+        self.assertEqual(preview_lead["validation_status"], "partially_verified")
+
+    @mock.patch("services.ai_tools.normalized_url", return_value="https://blocked.example/")
+    @mock.patch(
+        "services.ai_tools.scan_website_to_lead_payload",
+        new_callable=mock.AsyncMock,
+        side_effect=HTTPException(
+            status_code=422,
+            detail="No accessible HTML pages found.",
+        ),
+    )
+    def test_prepare_create_lead_returns_error_when_url_only_scan_fails(
+        self,
+        _mock_scan,
+        _mock_norm,
+    ):
+        res, conf = dispatch_tool_call(
+            "prepare_create_lead",
+            {"website_url": "https://blocked.example/"},
+            self.user_a,
+        )
+        self.assertIsNone(conf)
+        self.assertTrue(res.get("needs_more_info"))
+        self.assertIn("No accessible HTML pages found", res["error"])
+
+    @mock.patch("services.ai_tools.discover_candidates", new_callable=mock.AsyncMock)
+    def test_discover_companies_tool_uses_manual_discovery_pipeline(
+        self,
+        mock_discover,
+    ):
+        mock_discover.return_value = {
+            "count": 1,
+            "query": "jewellery shops companies official website Surat",
+            "candidates": [
+                {
+                    "title": "Surat Jewels",
+                    "url": "https://suratjewels.in",
+                    "domain": "suratjewels.in",
+                    "snippet": "Fine jewellery in Surat",
+                }
+            ],
+        }
+
+        res, conf = dispatch_tool_call(
+            "discover_companies",
+            {
+                "industry": "jewellery shops",
+                "location": "Surat",
+                "country": "IN",
+                "limit": 10,
+            },
+            self.user_a,
+        )
+        self.assertIsNone(conf)
+        self.assertEqual(res["count"], 1)
+        self.assertEqual(res["candidates"][0]["domain"], "suratjewels.in")
+        self.assertEqual(res["search_params"]["industry"], "jewellery shops")
+        self.assertEqual(res["search_params"]["location"], "Surat")
+
+    @mock.patch("services.ai_tools.discover_candidates", new_callable=mock.AsyncMock)
+    def test_stream_chat_turn_emits_discovery_results_event(self, mock_discover):
+        mock_discover.return_value = {
+            "count": 1,
+            "query": "jewellery shops companies official website Surat",
+            "candidates": [
+                {
+                    "title": "Surat Jewels",
+                    "url": "https://suratjewels.in",
+                    "domain": "suratjewels.in",
+                    "snippet": "Fine jewellery in Surat",
+                }
+            ],
+        }
+
+        async def fake_stream_1(**_kwargs):
+            yield SimpleNamespace(
+                candidates=[
+                    SimpleNamespace(
+                        content=SimpleNamespace(
+                            parts=[
+                                SimpleNamespace(
+                                    text=None,
+                                    function_call=SimpleNamespace(
+                                        name="discover_companies",
+                                        args={
+                                            "industry": "jewellery shops",
+                                            "location": "Surat",
+                                            "country": "IN",
+                                            "limit": 10,
+                                        },
+                                    ),
+                                )
+                            ]
+                        )
+                    )
+                ]
+            )
+
+        async def fake_stream_2(**_kwargs):
+            yield SimpleNamespace(
+                candidates=[
+                    SimpleNamespace(
+                        content=SimpleNamespace(
+                            parts=[
+                                SimpleNamespace(
+                                    text="I found 1 jewellery shop in Surat.",
+                                    function_call=None,
+                                )
+                            ]
+                        )
+                    )
+                ]
+            )
+
+        fake_client = SimpleNamespace(
+            aio=SimpleNamespace(
+                models=SimpleNamespace(
+                    generate_content_stream=mock.AsyncMock(
+                        side_effect=[fake_stream_1(), fake_stream_2()]
+                    )
+                )
+            )
+        )
+
+        async def collect():
+            events = []
+            async for ev in stream_chat_turn(
+                user=self.user_a,
+                message="Find me jewellery shops in Surat",
+                history=[],
+                client_factory=lambda: fake_client,
+            ):
+                events.append(ev)
+            return events
+
+        with mock.patch.object(settings, "gemini_api_key", "test-key"), mock.patch.object(
+            settings, "gemini_model", "gemini-3.5-flash-lite"
+        ):
+            events = asyncio.run(collect())
+
+        discovery_events = [e for e in events if e.get("type") == "discovery_results"]
+        self.assertEqual(len(discovery_events), 1)
+        self.assertEqual(discovery_events[0]["count"], 1)
+        self.assertEqual(discovery_events[0]["search_params"]["location"], "Surat")
+        self.assertEqual(discovery_events[0]["candidates"][0]["domain"], "suratjewels.in")
 
 
 if __name__ == "__main__":
