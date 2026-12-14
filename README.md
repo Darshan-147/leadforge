@@ -108,7 +108,7 @@ flowchart TB
 
 #### 1. Authentication and authorization
 
-1. Users register or sign in through Supabase Auth using email/password or Google OAuth (exchanging the PKCE code at `/auth/callback`).
+1. Users register or sign in through Supabase Auth using email/password or Google OAuth (exchanging the PKCE code at `/auth/callback`). During signup, `POST /api/validate-email-domain` checks email syntax and verifies that the domain has DNS `MX`, `A`, or `AAAA` records before creating the account.
 2. The frontend obtains the user's authenticated session and access token. Sessions are enforced with a 24-hour maximum lifetime from sign-in (`last_sign_in_at`) on both the frontend middleware/client and the backend.
 3. The frontend sends API requests to FastAPI over HTTPS with a Bearer token.
 4. The backend verifies the token against Supabase Auth (and checks the 24-hour session window) before allowing protected operations.
@@ -117,14 +117,14 @@ flowchart TB
 
 #### 2. Lead discovery and website scanning
 
-1. The user submits an industry, location, keywords, country, and desired result count.
-2. The backend queries DDGS and returns candidate company websites, filtering duplicate domains and common social networks or directories.
-3. The user reviews candidates and selects a website to scan.
-4. FastAPI fetches accessible public HTML using HTTPX and Beautiful Soup.
-5. The scanner extracts company names, descriptions, email addresses, phone-like strings, and social links.
+1. The user submits an industry, location, keywords, country (2-letter code, default `IN`), and desired result count (1–20, default 10)—or asks the AI assistant to discover businesses.
+2. The backend queries DDGS (caching results in memory for 300 seconds with a 30-second backoff on provider failure) and returns candidate company websites, filtering duplicate domains and common social networks or directories.
+3. The user reviews candidates and selects a website to scan (or submits a website URL directly).
+4. FastAPI fetches accessible public HTML using HTTPX and Beautiful Soup (including internal contact/about links), detects anti-bot/Cloudflare challenge pages, and rejects private or non-public network URLs (SSRF protection).
+5. The scanner extracts company names (prioritizing JSON-LD Organization schema, Open Graph `site_name`, page titles, and headings), descriptions, email addresses, phone-like strings, and social links.
 6. LeadForge computes an explainable heuristic completeness score (0–100) based on the available company and contact signals.
 7. Website reachability, email syntax, DNS MX records, and optional Hunter results determine the lead's validation status (`verified`, `partially_verified`, `needs_attention`, or `not_verified`).
-8. The resulting lead is saved or updated in Supabase under the authenticated user's account.
+8. The resulting lead is upserted in Supabase under `(user_id, domain)` for the authenticated user, preserving any existing pipeline status on rescan.
 
 The scanner is deliberately bounded: it processes at most five pages per scan and applies an eight-second HTTP request timeout by default. It does not bypass CAPTCHAs, authentication, paywalls, or anti-bot controls.
 
@@ -136,9 +136,9 @@ Supported lead statuses are `new`, `reviewed`, `qualified`, and `disqualified`.
 
 #### 4. AI assistant (`Google Gemini`)
 
-1. The dashboard embeds a floating AI assistant (`LeadAssistant`) that connects to `POST /api/chat/stream` (SSE) or `POST /api/chat`.
-2. The backend orchestrates Google Gemini with allowlisted, Pydantic-validated tools for product knowledge (`get_product_knowledge`), lead search/inspection (`search_leads`, `get_lead`), and quality analysis (`analyze_lead_quality`).
-3. Mutating actions (`prepare_create_lead`, `prepare_update_lead`, `prepare_delete_lead`, `prepare_bulk_delete_leads`) only generate a user-bound, single-use, TTL-enforced pending confirmation preview—no database writes occur until the user clicks **Confirm** (`POST /api/chat/confirm`) or **Cancel** (`POST /api/chat/cancel`) in the UI.
+1. The dashboard embeds a floating/expandable AI assistant (`LeadAssistant`) that connects to `POST /api/chat/stream` (SSE) or `POST /api/chat` (requires both `GEMINI_API_KEY` and `GEMINI_MODEL` on the backend).
+2. The backend orchestrates Google Gemini with allowlisted, Pydantic-validated tools for product knowledge (`get_product_knowledge`), live company discovery (`discover_companies`, which streams `discovery_results` to populate the dashboard's discovery candidates), lead search/inspection (`search_leads`, `get_lead`), and quality analysis (`analyze_lead_quality`).
+3. Mutating actions (`prepare_create_lead`, `prepare_update_lead`, `prepare_delete_lead`, `prepare_bulk_delete_leads`) only generate a user-bound, single-use, TTL-enforced pending confirmation preview—no database writes occur until the user clicks **Confirm** (`POST /api/chat/confirm`) or **Cancel** (`POST /api/chat/cancel`) in the UI. When `prepare_create_lead` is given a `website_url` or `domain`, it automatically scans and validates the website before generating the preview.
 
 <img src="docs/images/ai-assistant-demo.jpg" alt="LeadForge AI assistant in the dashboard" width="600" />
 
@@ -151,7 +151,7 @@ The CSV export workflow connects LeadForge to AWS without making the S3 bucket p
 1. The user clicks **Export CSV** in the frontend.
 2. The frontend requests `GET /api/exports/leads` with the authenticated Supabase access token and the active `search`, `status`, and `min_score` filters.
 3. FastAPI verifies the user and retrieves up to 500 matching leads through the RLS-protected database client.
-4. The backend generates the CSV and uploads it to the private S3 bucket under a user-specific object prefix:
+4. The backend generates a UTF-8 CSV (with BOM for Excel compatibility) and uploads it to the private S3 bucket under a user-specific object prefix:
 
    `exports/{user_id}/{uuid}.csv`
 
@@ -169,14 +169,14 @@ The application does not need public S3 object access to provide downloads.
 | `GET` | `/health` | Backend health check |
 | `POST` | `/api/discover` | Discover candidate company websites |
 | `POST` | `/api/scan` | Scan a website, score the lead, validate signals, and save the result |
-| `GET` | `/api/leads` | Retrieve and filter the authenticated user's leads |
+| `GET` | `/api/leads` | Retrieve and filter the authenticated user's leads (`search`, `status`, `min_score`, `limit`) |
 | `PATCH` | `/api/leads/{lead_id}/status` | Update a lead's pipeline status |
 | `DELETE` | `/api/leads/{lead_id}` | Delete a user-owned lead |
 | `POST` | `/api/leads/{lead_id}/validate` | Rerun lead validation |
 | `GET` | `/api/stats` | Retrieve lead statistics |
 | `GET` | `/api/exports/leads` | Generate and upload a filter-scoped CSV export to S3, then return a temporary download URL |
 | `POST` | `/api/chat` | Run a synchronous AI assistant turn |
-| `POST` | `/api/chat/stream` | Stream AI assistant deltas, tool statuses, and confirmation previews over SSE |
+| `POST` | `/api/chat/stream` | Stream AI assistant deltas, tool statuses, discovery results, and confirmation previews over SSE |
 | `POST` | `/api/chat/confirm` | Execute a pending AI write action after explicit user confirmation |
 | `POST` | `/api/chat/cancel` | Cancel a pending AI write action without modifying records |
 
@@ -214,7 +214,8 @@ leadforge/
 │   │   │   │   ├── page.tsx
 │   │   │   │   └── page.test.tsx
 │   │   │   ├── signup/
-│   │   │   │   └── page.tsx
+│   │   │   │   ├── page.tsx
+│   │   │   │   └── page.test.tsx
 │   │   │   ├── globals.css
 │   │   │   ├── layout.tsx
 │   │   │   └── page.tsx
@@ -236,11 +237,16 @@ leadforge/
 │   │   │   └── utils.ts
 │   │   ├── test/
 │   │   │   └── setup.ts
+│   │   ├── middleware.test.ts
 │   │   └── middleware.ts
 │   ├── .env.example
+│   ├── components.json
+│   ├── eslint.config.mjs
 │   ├── package.json
 │   ├── package-lock.json
+│   ├── postcss.config.mjs
 │   ├── next.config.ts
+│   ├── tsconfig.json
 │   ├── vitest.config.ts
 │   └── README.md
 │
@@ -278,10 +284,13 @@ leadforge/
 │   │   └── scanning_service.py
 │   ├── tests/
 │   │   ├── test_ai_assistant.py
+│   │   ├── test_ai_tools_coverage.py
 │   │   ├── test_application_structure.py
 │   │   ├── test_company_name.py
 │   │   ├── test_core_behaviors.py
+│   │   ├── test_discovery_and_export.py
 │   │   ├── test_lead_actions_and_export.py
+│   │   ├── test_routers_and_repositories.py
 │   │   └── test_session_expiration.py
 │   ├── utils/
 │   │   └── url_utils.py             # URL safety and normalization

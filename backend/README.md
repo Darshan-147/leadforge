@@ -98,21 +98,21 @@ Configure the following variables in the backend `.env` file or in the deploymen
 | `SUPABASE_URL`                 | Yes                             | Supabase project URL                                                             |
 | `SUPABASE_SERVICE_ROLE_KEY`    | Yes                             | Backend-only token verification, ownership checks, and Hunter cache access       |
 | `SUPABASE_PUBLISHABLE_KEY`     | Yes                             | Used for request-scoped, Row Level Security-protected database access            |
-| `FRONTEND_ORIGIN`              | For deployment                  | Comma-separated list of permitted frontend origins for CORS                      |
-| `MAX_PAGES_PER_SCAN`           | No                              | Configures the scanner's page limit; the implementation caps scans at five pages |
-| `REQUEST_TIMEOUT_SECONDS`      | No                              | HTTP request timeout for website scanning                                        |
+| `FRONTEND_ORIGIN`              | For deployment                  | Comma-separated list of permitted frontend origins for CORS (default `http://localhost:3000`) |
+| `MAX_PAGES_PER_SCAN`           | No                              | Configures the scanner's page limit (default `5`; the implementation caps scans at five pages) |
+| `REQUEST_TIMEOUT_SECONDS`      | No                              | HTTP request timeout for website scanning (default `8.0`)                        |
 | `HUNTER_API_KEY`               | No                              | Enables optional Hunter email verification                                       |
-| `HUNTER_API_BASE_URL`          | No                              | Hunter API base URL                                                              |
-| `HUNTER_VERIFY_LIMIT_PER_SCAN` | No                              | Limits Hunter verification requests per scan                                     |
+| `HUNTER_API_BASE_URL`          | No                              | Hunter API base URL (default `https://api.hunter.io/v2`)                         |
+| `HUNTER_VERIFY_LIMIT_PER_SCAN` | No                              | Limits Hunter verification requests per scan (default `5`)                       |
 | `HUNTER_MAX_EMAILS_PER_SCAN`   | No                              | Optional limit on the number of email addresses processed per scan               |
-| `HUNTER_CACHE_TTL_HOURS`       | No                              | Cache lifetime for Hunter verification results                                   |
-| `HUNTER_TIMEOUT_SECONDS`       | No                              | Timeout for Hunter API requests                                                  |
+| `HUNTER_CACHE_TTL_HOURS`       | No                              | Cache lifetime for Hunter verification results (default `24`)                    |
+| `HUNTER_TIMEOUT_SECONDS`       | No                              | Timeout for Hunter API requests (default `6.0`)                                  |
 | `AWS_S3_BUCKET`                | For S3 exports                  | Name of the private S3 bucket used for CSV exports                               |
-| `AWS_REGION`                   | For S3 exports                  | AWS region containing the S3 bucket                                              |
+| `AWS_REGION`                   | For S3 exports                  | AWS region containing the S3 bucket (default `ap-south-1`)                       |
 | `AWS_ACCESS_KEY_ID`            | If using static AWS credentials | AWS access key for backend access to S3                                          |
 | `AWS_SECRET_ACCESS_KEY`        | If using static AWS credentials | AWS secret access key for backend access to S3                                   |
 | `GEMINI_API_KEY`               | For AI assistant                | Google Gemini API key for the `/api/chat*` assistant endpoints                   |
-| `GEMINI_MODEL`                 | No                              | Overrides the default Gemini model used by the AI orchestrator                   |
+| `GEMINI_MODEL`                 | For AI assistant                | Required Gemini model name used by the AI orchestrator (no hardcoded default)    |
 | `GEMINI_THINKING_LEVEL`        | No                              | Optional thinking level configuration for supported Gemini models                |
 | `AI_REQUEST_TIMEOUT_SECONDS`   | No                              | Timeout in seconds for Gemini API requests (default `30.0`)                      |
 | `AI_MAX_TOOL_CALLS`            | No                              | Maximum tool-call iterations per AI chat turn (default `5`)                      |
@@ -147,33 +147,33 @@ The `GET /health` endpoint is public and does not require authentication.
 
 ## API Reference
 
-| Method  | Endpoint                        | Description                                                                                 |
-| ------- | ------------------------------- | ------------------------------------------------------------------------------------------- |
-| `GET`   | `/health`                       | Returns the backend health status                                                           |
-| `POST`  | `/api/discover`                 | Discovers candidate company websites based on industry, location, keywords, and country     |
-| `POST`  | `/api/scan`                     | Scans a website, extracts company information, evaluates lead signals, and saves the result |
-| `GET`    | `/api/leads`                    | Retrieves and filters the authenticated user's leads                                        |
-| `PATCH`  | `/api/leads/{lead_id}/status`   | Updates a lead's pipeline status                                                            |
-| `DELETE` | `/api/leads/{lead_id}`          | Deletes a user-owned lead                                                                   |
-| `POST`   | `/api/leads/{lead_id}/validate` | Reruns validation for a specific lead                                                       |
-| `GET`    | `/api/stats`                    | Returns lead statistics for the authenticated user                                          |
-| `GET`    | `/api/exports/leads`            | Generates a filter-scoped CSV export, uploads it to S3, and returns a temporary URL         |
-| `POST`   | `/api/chat`                     | Processes an AI assistant message and returns the full reply                                |
-| `POST`   | `/api/chat/stream`              | Streams AI assistant deltas, tool statuses, and confirmation previews over SSE              |
-| `POST`   | `/api/chat/confirm`             | Executes a pending AI write action after explicit user confirmation                         |
-| `POST`   | `/api/chat/cancel`              | Cancels a pending AI write action without modifying records                                 |
+| Method   | Endpoint                        | Rate Limit   | Description                                                                                 |
+| -------- | ------------------------------- | ------------ | ------------------------------------------------------------------------------------------- |
+| `GET`    | `/health`                       | Public       | Returns the backend health status                                                           |
+| `POST`   | `/api/discover`                 | 10 req / 60s | Discovers candidate company websites based on industry, location, keywords, and country     |
+| `POST`   | `/api/scan`                     | 5 req / 60s  | Scans a website, extracts company information, evaluates lead signals, and saves the result |
+| `GET`    | `/api/leads`                    | 60 req / 60s | Retrieves and filters the authenticated user's leads (`search`, `status`, `min_score`, `limit`) |
+| `PATCH`  | `/api/leads/{lead_id}/status`   | 30 req / 60s | Updates a lead's pipeline status                                                            |
+| `DELETE` | `/api/leads/{lead_id}`          | 30 req / 60s | Deletes a user-owned lead                                                                   |
+| `POST`   | `/api/leads/{lead_id}/validate` | 10 req / 60s | Reruns validation for a specific lead                                                       |
+| `GET`    | `/api/stats`                    | 60 req / 60s | Returns lead statistics for the authenticated user                                          |
+| `GET`    | `/api/exports/leads`            | 3 req / 60s  | Generates a filter-scoped CSV export, uploads it to S3, and returns a temporary URL         |
+| `POST`   | `/api/chat`                     | 20 req / 60s | Processes an AI assistant message and returns the full reply (shares `chat` rate-limit scope) |
+| `POST`   | `/api/chat/stream`              | 20 req / 60s | Streams AI assistant deltas, tool statuses, discovery results, and confirmation previews over SSE |
+| `POST`   | `/api/chat/confirm`             | 20 req / 60s | Executes a pending AI write action after explicit user confirmation                         |
+| `POST`   | `/api/chat/cancel`              | 30 req / 60s | Cancels a pending AI write action without modifying records                                 |
 
 ### Company Discovery
 
-The discovery endpoint accepts parameters such as industry, location, keywords, country, and desired result count.
+The discovery endpoint accepts `industry`, `location`, `keywords`, `country` (2-letter code, default `IN`), and `limit` (1–20, default `10`).
 
-It searches for candidate websites using DDGS and filters duplicate domains and common social-network or directory results.
+It searches for candidate websites using DDGS, filters duplicate domains and common social-network or directory results, and caches results in memory for 300 seconds (with a 30-second backoff if the search provider fails).
 
 ### Website Scanning
 
-The scanning endpoint accepts a public HTTP or HTTPS website URL.
+The scanning endpoint accepts a public HTTP or HTTPS website URL and rejects private or non-public network destinations (SSRF protection).
 
-The scanner fetches accessible pages and extracts available company names, descriptions, email addresses, phone-like strings, and social links. It prioritizes reliable company-name signals when available, including Organization JSON-LD metadata.
+The scanner fetches accessible pages (following internal links such as contact or about pages), detects anti-bot or Cloudflare challenge pages, and extracts available company names, descriptions, email addresses, phone-like strings, and social links. It prioritizes reliable company-name signals when available, including Organization JSON-LD metadata and Open Graph `site_name`.
 
 Scanning is deliberately bounded by page limits and request timeouts. It does not bypass CAPTCHAs, authentication, paywalls, or anti-bot controls. Websites may block automated requests or return incomplete information.
 
@@ -192,15 +192,15 @@ The backend enforces user-specific data access through authenticated database op
 
 ### AI Assistant
 
-The `/api/chat*` endpoints power the authenticated AI assistant using Google Gemini (`google-genai`):
+The `/api/chat*` endpoints power the authenticated AI assistant using Google Gemini (`google-genai`, requiring both `GEMINI_API_KEY` and `GEMINI_MODEL`):
 
-- **Streaming & synchronous turns:** `POST /api/chat/stream` emits Server-Sent Events (`delta`, `tool_status`, `confirmation`, `error`, `done`), while `POST /api/chat` collects the turn into a single JSON response.
-- **Allowlisted tools:** The model can call Pydantic-validated tools for grounded product knowledge (`get_product_knowledge`), lead search/inspection (`search_leads`, `get_lead`), and quality analysis (`analyze_lead_quality`).
-- **Confirmation-gated writes:** Mutating tools (`prepare_create_lead`, `prepare_update_lead`, `prepare_delete_lead`, `prepare_bulk_delete_leads`) never write directly to the database. They create a user-bound, single-use, TTL-enforced pending confirmation (`ai_confirmations.py`) that only executes when `POST /api/chat/confirm` is called, or is discarded via `POST /api/chat/cancel`.
+- **Streaming & synchronous turns:** `POST /api/chat/stream` emits Server-Sent Events (`delta`, `tool_status`, `discovery_results`, `confirmation`, `error`, `done`), while `POST /api/chat` collects the turn into a single JSON response. Conversation history is sanitized to redact accidental secrets/tokens.
+- **Allowlisted tools:** The model can call Pydantic-validated tools for grounded product knowledge (`get_product_knowledge`), live company discovery (`discover_companies`, which also streams `discovery_results` to the dashboard), lead search/inspection (`search_leads`, `get_lead`), and quality analysis (`analyze_lead_quality`).
+- **Confirmation-gated writes:** Mutating tools (`prepare_create_lead`, `prepare_update_lead`, `prepare_delete_lead`, `prepare_bulk_delete_leads`) never write directly to the database. When `prepare_create_lead` receives a `website_url` or `domain`, it automatically scans and validates the website first. All write tools create a user-bound, single-use, TTL-enforced pending confirmation (`ai_confirmations.py`) that only executes when `POST /api/chat/confirm` is called, or is discarded via `POST /api/chat/cancel`.
 
 ### Lead Validation
 
-Lead validation evaluates available company and contact information, including website reachability, email syntax, DNS MX records, and optional Hunter verification signals, to assign `validation_status` (`verified`, `partially_verified`, `needs_attention`, or `not_verified`).
+Lead validation evaluates available company and contact information, including website reachability (5-second timeout, HTML response under 250 KB), email syntax (`email-validator`), DNS MX records (`dnspython`, 2-second timeout), and optional Hunter verification signals, to assign `validation_status` (`verified`, `partially_verified`, `needs_attention`, or `not_verified`).
 
 Validation results are intended to help assess data quality. They do not guarantee that an email address is deliverable or that a lead is commercially qualified.
 
