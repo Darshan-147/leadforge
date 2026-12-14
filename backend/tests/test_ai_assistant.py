@@ -361,7 +361,7 @@ class AIAssistantTests(unittest.TestCase):
 
         with mock.patch.object(
             settings, "gemini_api_key", "test-key"
-        ), mock.patch.object(settings, "gemini_model", "gemini-2.5-flash"):
+        ), mock.patch.object(settings, "gemini_model", "gemini-3.8-flash"):
             result = asyncio.run(
                 run_chat_turn(
                     user=self.user_a,
@@ -397,7 +397,7 @@ class AIAssistantTests(unittest.TestCase):
 
         with mock.patch.object(
             settings, "gemini_api_key", "test-key"
-        ), mock.patch.object(settings, "gemini_model", "gemini-2.5-flash"):
+        ), mock.patch.object(settings, "gemini_model", "gemini-3.8-flash"):
             events = asyncio.run(collect())
 
         self.assertEqual(events[-1]["type"], "error")

@@ -174,19 +174,19 @@ def _map_gemini_error(exc: Exception) -> tuple[str, str, int]:
         if code == 429:
             return (
                 "quota_exceeded",
-                "The AI service is temporarily busy or quota-limited. Please wait a moment and try again.",
+                "The AI service is quota-limited. Please wait a moment and try again.",
                 429,
             )
         if code in {401, 403}:
             return (
                 "provider_auth_error",
-                "The AI provider rejected the server configuration. Please contact an administrator.",
+                "The AI assistant rejected the server configuration. Please contact an administrator.",
                 503,
             )
         if code == 404:
             return (
                 "model_unavailable",
-                "The configured AI model is currently unavailable.",
+                "The configured AI model is currently unavailable or deprecated.",
                 503,
             )
         return (

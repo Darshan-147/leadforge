@@ -140,6 +140,10 @@ Supported lead statuses are `new`, `reviewed`, `qualified`, and `disqualified`.
 2. The backend orchestrates Google Gemini with allowlisted, Pydantic-validated tools for product knowledge (`get_product_knowledge`), lead search/inspection (`search_leads`, `get_lead`), and quality analysis (`analyze_lead_quality`).
 3. Mutating actions (`prepare_create_lead`, `prepare_update_lead`, `prepare_delete_lead`, `prepare_bulk_delete_leads`) only generate a user-bound, single-use, TTL-enforced pending confirmation preview—no database writes occur until the user clicks **Confirm** (`POST /api/chat/confirm`) or **Cancel** (`POST /api/chat/cancel`) in the UI.
 
+<img src="docs/images/ai-assistant-demo.jpg" alt="LeadForge AI assistant in the dashboard" width="600" />
+
+*LeadForge AI assistant embedded in the dashboard, demonstrating real-time product guidance and AI agent integration.*
+
 #### 5. AWS S3 CSV export
 
 The CSV export workflow connects LeadForge to AWS without making the S3 bucket public.
