@@ -8,10 +8,16 @@ export async function GET(request: NextRequest) {
   const oauthError = searchParams.get("error");
   const nextPath = sanitizeNextPath(searchParams.get("next"));
 
+  const forwardedProto = request.headers.get("x-forwarded-proto");
+  const forwardedHost = request.headers.get("x-forwarded-host");
+
+  const origin =
+    forwardedProto && forwardedHost
+      ? `${forwardedProto}://${forwardedHost}`
+      : request.nextUrl.origin;
+
   if (oauthError || !code) {
-    return NextResponse.redirect(
-      new URL("/login?error=oauth_failed", request.url),
-    );
+    return NextResponse.redirect(new URL("/login?error=oauth_failed", origin));
   }
 
   try {
@@ -20,14 +26,12 @@ export async function GET(request: NextRequest) {
 
     if (error) {
       return NextResponse.redirect(
-        new URL("/login?error=oauth_failed", request.url),
+        new URL("/login?error=oauth_failed", origin),
       );
     }
 
-    return NextResponse.redirect(new URL(nextPath, request.url));
+    return NextResponse.redirect(new URL(nextPath, origin));
   } catch {
-    return NextResponse.redirect(
-      new URL("/login?error=oauth_failed", request.url),
-    );
+    return NextResponse.redirect(new URL("/login?error=oauth_failed", origin));
   }
 }
