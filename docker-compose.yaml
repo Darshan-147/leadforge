@@ -1,9 +1,8 @@
 services:
   backend:
-    build:
-      context: ./backend
-    image: leadforge-backend:local
-    env_file:
+    # removed build: because we no longer want Compose to build from local source code
+    image: dsoni123/leadforge-backend:v1
+    env_file: # retained because backend secrets must be supplied at runtime, not baked into the image
       - ./backend/.env
     ports:
       - "127.0.0.1:8000:8000"
@@ -22,13 +21,8 @@ services:
       start_period: 10s
 
   frontend:
-    build:
-      context: ./frontend
-      args:
-        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
-        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}
-    image: leadforge-frontend:local
+    # removed build for the same reason as the backend, removed build.args because the public environment values are already embedded in the published Next.js image
+    image: dsoni123/leadforge-frontend:v1
     ports:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped
